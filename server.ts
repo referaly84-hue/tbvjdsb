@@ -33898,6 +33898,464 @@ app.get("/api/admin/participants", admin, (_req, res) => {
 
   res.json({ ok: 1, summary, participants });
 });
+
+app.get("/api/admin/users-rating", admin, (_req, res) => {
+  ensureTeamCodes();
+  pruneInactivePresence();
+  const now = Date.now();
+  const curSeason = S();
+  const activeMode = db.settings?.timeMode || "game";
+  const allSeasonFx = seasonFx();
+  const seasonFxIds = new Set(allSeasonFx.map((f: any) => f.id));
+  const scheduledSeasonFx = allSeasonFx.filter((f: any) => f.status === "scheduled");
+
+  const sessionMap = new Map<string, { count: number; lastAt: number }>();
+  for (const sess of Object.values(db.sessions || {}) as any[]) {
+    if (sess?.role === "club" && sess.teamId) {
+      const cur = sessionMap.get(sess.teamId) || { count: 0, lastAt: 0 };
+      cur.count += 1;
+      cur.lastAt = Math.max(cur.lastAt, Number(sess.at || 0));
+      sessionMap.set(sess.teamId, cur);
+    }
+  }
+
+  const tgLinksByTeam = new Map<string, string[]>();
+  const linkedTgIds = new Set<string>();
+  for (const [tgKey, tid] of Object.entries(db.telegramClubLinks || {}) as [string, string][]) {
+    const cleanTg = String(tgKey || "").replace(/^tg_/, "").replace(/[^0-9]/g, "");
+    if (tid && team(tid)) {
+      const list = tgLinksByTeam.get(tid) || [];
+      if (cleanTg && !list.includes(cleanTg)) list.push(cleanTg);
+      tgLinksByTeam.set(tid, list);
+      if (cleanTg) linkedTgIds.add(cleanTg);
+    }
+  }
+
+  const onlineByTeam = new Map<string, { path: string; joinedAt: number; lastPing: number }>();
+  for (const c of activeClientsMap.values()) {
+    if (c.role === "club" && (c.teamId || c.team)) {
+      const matchedTid = c.teamId || db.teams.find((tm) => tm.name === c.team)?.id;
+      if (matchedTid) {
+        const prev = onlineByTeam.get(matchedTid);
+        if (!prev || c.lastPing > prev.lastPing) {
+          onlineByTeam.set(matchedTid, { path: c.path || "", joinedAt: c.joinedAt || c.lastPing, lastPing: c.lastPing });
+        }
+      }
+    }
+  }
+
+  // Precompute manual lineups per team in current season
+  const manualLineupsByTeam = new Map<string, { total: number; lastAt: number }>();
+  for (const [lk, lv] of Object.entries(db.lineups || {}) as [string, any][]) {
+    if (!lv || lv.aiGenerated) continue;
+    const colonIdx = lk.indexOf(":");
+    if (colonIdx <= 0) continue;
+    const fid = lk.slice(0, colonIdx);
+    const rest = lk.slice(colonIdx + 1);
+    const tid = rest.endsWith(":home") ? rest.slice(0, -5) : rest.endsWith(":away") ? rest.slice(0, -5) : rest;
+    if (!tid || !team(tid)) continue;
+    if (seasonFxIds.size && !seasonFxIds.has(fid) && !String(fid).startsWith("fr_")) continue;
+    const cur = manualLineupsByTeam.get(tid) || { total: 0, lastAt: 0 };
+    cur.total += 1;
+    cur.lastAt = Math.max(cur.lastAt, Number(lv.at || 0));
+    manualLineupsByTeam.set(tid, cur);
+  }
+
+  // Precompute tech defeats per team in current season
+  const techDefeatsByTeam = new Map<string, number>();
+  for (const f of allSeasonFx) {
+    if (!f?.tech) continue;
+    if (Array.isArray(f.tech.home) && f.tech.home.length > 0 && f.home) {
+      techDefeatsByTeam.set(f.home, (techDefeatsByTeam.get(f.home) || 0) + 1);
+    }
+    if (Array.isArray(f.tech.away) && f.tech.away.length > 0 && f.away) {
+      techDefeatsByTeam.set(f.away, (techDefeatsByTeam.get(f.away) || 0) + 1);
+    }
+  }
+
+  // Precompute transfers / requests per team
+  const transfersByTeam = new Map<string, { count: number; lastAt: number }>();
+  const bumpTr = (tid: string, at: any) => {
+    if (!tid) return;
+    const cur = transfersByTeam.get(tid) || { count: 0, lastAt: 0 };
+    cur.count += 1;
+    cur.lastAt = Math.max(cur.lastAt, Number(at || 0));
+    transfersByTeam.set(tid, cur);
+  };
+  for (const tr of db.transfers || []) {
+    if (!tr || tr.status === "cancelled") continue;
+    if (tr.to && tr.type !== "release") bumpTr(tr.to, tr.at);
+    else if (tr.from && tr.type === "release") bumpTr(tr.from, tr.at);
+  }
+  for (const r of db.transferRequests || []) {
+    if (r?.clubId) bumpTr(r.clubId, r.at || r.createdAt);
+  }
+
+  // Precompute friendlies per team
+  const friendlyByTeam = new Map<string, { count: number; lastAt: number }>();
+  for (const r of db.friendlyRequests || []) {
+    if (!r || !r.clubId) continue;
+    const cur = friendlyByTeam.get(r.clubId) || { count: 0, lastAt: 0 };
+    cur.count += 1;
+    cur.lastAt = Math.max(cur.lastAt, Number(r.at || r.createdAt || 0));
+    friendlyByTeam.set(r.clubId, cur);
+  }
+
+  // Precompute predictions & interviews by actorKey
+  const predsByActor = new Map<string, { count: number; lastAt: number }>();
+  for (const p of db.predictions || []) {
+    if (!p?.actorKey) continue;
+    if (p.season && p.season !== curSeason) continue;
+    const cur = predsByActor.get(p.actorKey) || { count: 0, lastAt: 0 };
+    cur.count += 1;
+    cur.lastAt = Math.max(cur.lastAt, Number(p.at || p.createdAt || 0));
+    predsByActor.set(p.actorKey, cur);
+  }
+
+  const interviewsByActor = new Map<string, number>();
+  for (const mRec of Object.values(db.interviewUsage || {}) as any[]) {
+    if (!mRec || typeof mRec !== "object") continue;
+    for (const [ak, val] of Object.entries(mRec) as [string, any][]) {
+      interviewsByActor.set(ak, (interviewsByActor.get(ak) || 0) + Number(val?.count || 0));
+    }
+  }
+
+  const calcScoreAndTier = (metrics: {
+    onlineNow: boolean;
+    lastSeenAt: number | null;
+    visitsCount: number;
+    lineupsSubmittedTotal: number;
+    submittedUpcomingCount: number;
+    seasonSubmitted: boolean;
+    transfersCount: number;
+    friendlyCount: number;
+    predictionsCount: number;
+    adsCount: number;
+    interviewsCount: number;
+    techDefeatsCount: number;
+    nextMatchSubmitted: boolean;
+    hasClub: boolean;
+  }) => {
+    const ageMs = metrics.lastSeenAt ? Math.max(0, now - metrics.lastSeenAt) : Infinity;
+    let recencyPts = 0;
+    if (metrics.onlineNow || ageMs <= 6 * 3600 * 1000) recencyPts = 35;
+    else if (ageMs <= 24 * 3600 * 1000) recencyPts = 25;
+    else if (ageMs <= 72 * 3600 * 1000) recencyPts = 14;
+    else if (ageMs <= 7 * 24 * 3600 * 1000) recencyPts = 6;
+
+    const visitsPts = Math.min(40, metrics.visitsCount * 2);
+    const lineupsPts =
+      Math.min(120, metrics.lineupsSubmittedTotal * 6) +
+      Math.min(30, metrics.submittedUpcomingCount * 4) +
+      (metrics.seasonSubmitted ? 15 : 0);
+    const managementPts =
+      Math.min(40, metrics.transfersCount * 4) +
+      Math.min(20, metrics.friendlyCount * 3);
+    const interactivePts =
+      Math.min(60, metrics.predictionsCount * 3) +
+      Math.min(40, metrics.adsCount * 2) +
+      Math.min(30, metrics.interviewsCount * 3);
+    const techPenalty = metrics.techDefeatsCount * 15;
+
+    const score = Math.max(0, Math.round(recencyPts + visitsPts + lineupsPts + managementPts + interactivePts - techPenalty));
+
+    let tier: "top" | "active" | "low" | "inactive" = "inactive";
+    if (score >= 80 || (metrics.onlineNow && score >= 45)) {
+      tier = "top";
+    } else if (score >= 35 || metrics.onlineNow || ageMs <= 24 * 3600 * 1000) {
+      tier = "active";
+    } else if (score >= 12 || ageMs <= 72 * 3600 * 1000) {
+      tier = "low";
+    }
+
+    const daysSinceSeen = metrics.lastSeenAt ? Math.floor(ageMs / (24 * 3600 * 1000)) : null;
+    const removalCandidate = Boolean(
+      metrics.hasClub && (
+        tier === "inactive" ||
+        (daysSinceSeen !== null && daysSinceSeen >= 4 && !metrics.nextMatchSubmitted) ||
+        (metrics.techDefeatsCount >= 2 && tier !== "top")
+      )
+    );
+
+    return {
+      score,
+      tier,
+      daysSinceSeen,
+      removalCandidate,
+      breakdown: {
+        recencyPts,
+        visitsPts,
+        lineupsPts,
+        managementPts,
+        interactivePts,
+        techPenalty
+      }
+    };
+  };
+
+  const rows: any[] = [];
+  const coveredTgIds = new Set<string>();
+
+  for (const t of db.teams) {
+    if (ntTypeOfTid(t.id) || t.national || t.nationalForeign) continue;
+    const owned = isClubOwned(t.id);
+    const actRec = db.clubActivity?.[t.id] || {};
+    const sessInfo = sessionMap.get(t.id) || { count: 0, lastAt: 0 };
+    const onlineInfo = onlineByTeam.get(t.id) || null;
+    const ownerProf = db.ownerProfiles?.[`club:${t.id}`] || null;
+    const linkedTgs = tgLinksByTeam.get(t.id) || [];
+    const hasSignal = owned || Boolean(sessInfo.count > 0 || linkedTgs.length > 0 || actRec.lastSeenAt || actRec.lastLoginAt || ownerProf);
+    if (!hasSignal) continue;
+
+    const tgId = String(ownerProf?.telegramId || linkedTgs[0] || "").replace(/[^0-9]/g, "");
+    if (tgId) coveredTgIds.add(tgId);
+    for (const ltg of linkedTgs) coveredTgIds.add(ltg);
+    const tgRec = tgId ? db.telegramUsers?.[`tg_${tgId}`] : null;
+    const telegramUsername = String(ownerProf?.telegramUsername || tgRec?.username || "").replace(/^@/, "");
+    const rawOwnerName = ownerProf?.displayName || tgRec?.displayName || "";
+    const ownerName = rawOwnerName && rawOwnerName !== t.name ? rawOwnerName : "";
+    const photoUrl = ownerProf?.photoUrl || tgRec?.photoUrl || "";
+
+    const teamScheduled = scheduledSeasonFx.filter((f: any) => f.home === t.id || f.away === t.id);
+    let submittedUpcomingCount = 0;
+    let nextMatchSubmitted = false;
+    let latestLineupAt = Math.max(Number(actRec.lastLineupAt || 0), manualLineupsByTeam.get(t.id)?.lastAt || 0);
+    const sortedSched = [...teamScheduled].sort((a: any, b: any) => {
+      if (activeMode === "real") return realAt(a).getTime() - realAt(b).getTime();
+      return (String(a.date || "") + String(a.time || "")).localeCompare(String(b.date || "") + String(b.time || ""));
+    });
+    sortedSched.forEach((f: any, idx: number) => {
+      const intra = isIntraSquad(f);
+      const sub = intra
+        ? Boolean(db.lineups?.[lineupKey(f, t.id, "home")] && db.lineups?.[lineupKey(f, t.id, "away")])
+        : Boolean(db.lineups?.[lineupKey(f, t.id)] || db.lineups?.[f.id + ":" + t.id]);
+      if (sub) submittedUpcomingCount += 1;
+      if (idx === 0) nextMatchSubmitted = sub;
+    });
+
+    const actorKeys = [`club:${t.id}`];
+    if (tgId) actorKeys.push(`user:tg_${tgId}`);
+
+    let predictionsCount = 0;
+    let lastPredAt = 0;
+    let interviewsCount = 0;
+    for (const ak of actorKeys) {
+      const pr = predsByActor.get(ak);
+      if (pr) {
+        predictionsCount += pr.count;
+        lastPredAt = Math.max(lastPredAt, pr.lastAt);
+      }
+      interviewsCount += interviewsByActor.get(ak) || 0;
+    }
+
+    const spState = db.sponsorCycles?.[t.id];
+    const spHistory = Array.isArray(spState?.history) ? spState.history : [];
+    const lastSponsorAt = spHistory.length ? Math.max(...spHistory.map((h: any) => Number(h?.at || 0))) : 0;
+    const wallet = db.predictionWallets?.[`club:${t.id}`] || (tgId ? db.predictionWallets?.[`user:tg_${tgId}`] : null);
+    const walletAdsEst = Math.max(0, Math.round(Number(wallet?.totalEarnedCoins || 0) - 20));
+    const adsCount = spHistory.length + walletAdsEst;
+    const lastWalletAt = wallet?.lastAdAt ? Math.max(0, ...Object.values(wallet.lastAdAt).map((v: any) => Number(v || 0))) : 0;
+
+    const trInfo = transfersByTeam.get(t.id) || { count: 0, lastAt: 0 };
+    const frInfo = friendlyByTeam.get(t.id) || { count: 0, lastAt: 0 };
+    const lineupsSubmittedTotal = manualLineupsByTeam.get(t.id)?.total || 0;
+    const techDefeatsCount = techDefeatsByTeam.get(t.id) || 0;
+    const seasonSubmitted = !!(db.settings.squadSubmissions?.[t.id]?.season === curSeason && Array.isArray(db.squads[t.id]));
+
+    const lastLoginAt = Math.max(Number(actRec.lastLoginAt || 0), sessInfo.lastAt) || null;
+    const tgUpdatedAt = tgRec?.updatedAt ? (Date.parse(tgRec.updatedAt) || 0) : 0;
+    const lastSeenAt = Math.max(
+      Number(actRec.lastSeenAt || 0),
+      lastLoginAt || 0,
+      onlineInfo ? onlineInfo.lastPing : 0,
+      latestLineupAt || 0,
+      lastPredAt,
+      lastSponsorAt,
+      lastWalletAt,
+      trInfo.lastAt,
+      frInfo.lastAt,
+      tgUpdatedAt
+    ) || null;
+    const visitsCount = Number(actRec.visitsCount || 0) || (lastLoginAt ? 1 : 0);
+
+    const calc = calcScoreAndTier({
+      onlineNow: Boolean(onlineInfo),
+      lastSeenAt,
+      visitsCount,
+      lineupsSubmittedTotal,
+      submittedUpcomingCount,
+      seasonSubmitted,
+      transfersCount: trInfo.count,
+      friendlyCount: frInfo.count,
+      predictionsCount,
+      adsCount,
+      interviewsCount,
+      techDefeatsCount,
+      nextMatchSubmitted,
+      hasClub: true
+    });
+
+    rows.push({
+      id: `club:${t.id}`,
+      kind: "club",
+      teamId: t.id,
+      teamName: t.name,
+      teamLogo: teamLogo(t.id),
+      comp: t.comp,
+      compName: compOf(t.comp)?.name || t.comp,
+      hasOwner: owned,
+      code: t.code || "",
+      displayName: ownerName || (telegramUsername ? `@${telegramUsername}` : (owned ? `Менеджер «${t.name}»` : `Бывш. сессия «${t.name}»`)),
+      ownerName,
+      telegramUsername,
+      tgId,
+      tgLinked: Boolean(tgId || linkedTgs.length > 0),
+      photoUrl,
+      onlineNow: Boolean(onlineInfo),
+      lastSeenAt,
+      lastLoginAt,
+      lastLineupAt: latestLineupAt || null,
+      visitsCount,
+      activeSessionsCount: sessInfo.count,
+      lineupsSubmittedTotal,
+      submittedUpcomingCount,
+      totalScheduled: teamScheduled.length,
+      nextMatchSubmitted,
+      seasonSubmitted,
+      transfersCount: trInfo.count,
+      friendlyCount: frInfo.count,
+      predictionsCount,
+      adsCount,
+      interviewsCount,
+      techDefeatsCount,
+      ...calc
+    });
+  }
+
+  // Also include non-club Telegram / spectator / prediction users
+  const spectatorKeys = new Set<string>();
+  for (const [tgKey, tgU] of Object.entries(db.telegramUsers || {}) as [string, any][]) {
+    const cleanTg = String(tgU?.tgId || tgKey).replace(/^tg_/, "").replace(/[^0-9]/g, "");
+    if (!cleanTg || coveredTgIds.has(cleanTg) || linkedTgIds.has(cleanTg)) continue;
+    spectatorKeys.add(`user:tg_${cleanTg}`);
+  }
+  for (const [ak, prof] of Object.entries(db.ownerProfiles || {}) as [string, any][]) {
+    if (!ak.startsWith("user:")) continue;
+    const cleanTg = String(prof?.telegramId || (ak.startsWith("user:tg_") ? ak.slice(8) : "")).replace(/[^0-9]/g, "");
+    if (cleanTg && (coveredTgIds.has(cleanTg) || linkedTgIds.has(cleanTg))) continue;
+    spectatorKeys.add(ak);
+  }
+  for (const ak of Object.keys(db.predictionWallets || {})) {
+    if (!ak.startsWith("user:")) continue;
+    const cleanTg = ak.startsWith("user:tg_") ? ak.slice(8).replace(/[^0-9]/g, "") : "";
+    if (cleanTg && (coveredTgIds.has(cleanTg) || linkedTgIds.has(cleanTg))) continue;
+    spectatorKeys.add(ak);
+  }
+
+  for (const ak of spectatorKeys) {
+    const prof = db.ownerProfiles?.[ak] || {};
+    const cleanTg = String(prof?.telegramId || (ak.startsWith("user:tg_") ? ak.slice(8) : "")).replace(/[^0-9]/g, "");
+    const tgRec = cleanTg ? db.telegramUsers?.[`tg_${cleanTg}`] : null;
+    const telegramUsername = String(prof?.telegramUsername || tgRec?.username || "").replace(/^@/, "");
+    const displayName = String(prof?.displayName || tgRec?.displayName || (telegramUsername ? `@${telegramUsername}` : (cleanTg ? `TG #${cleanTg}` : ak)));
+    const photoUrl = String(prof?.photoUrl || tgRec?.photoUrl || "");
+
+    const pr = predsByActor.get(ak);
+    const predictionsCount = pr?.count || 0;
+    const interviewsCount = interviewsByActor.get(ak) || 0;
+    const wallet = db.predictionWallets?.[ak];
+    const adsCount = Math.max(0, Math.round(Number(wallet?.totalEarnedCoins || 0) - 20));
+    const lastWalletAt = wallet?.lastAdAt ? Math.max(0, ...Object.values(wallet.lastAdAt).map((v: any) => Number(v || 0))) : 0;
+    const tgUpdatedAt = tgRec?.updatedAt ? (Date.parse(tgRec.updatedAt) || 0) : 0;
+    const profUpdatedAt = prof?.updatedAt ? (Date.parse(prof.updatedAt) || 0) : 0;
+    const lastSeenAt = Math.max(tgUpdatedAt, profUpdatedAt, pr?.lastAt || 0, lastWalletAt) || null;
+
+    const calc = calcScoreAndTier({
+      onlineNow: false,
+      lastSeenAt,
+      visitsCount: Math.max(lastSeenAt ? 1 : 0, Math.min(20, Math.ceil((predictionsCount + adsCount) / 2))),
+      lineupsSubmittedTotal: 0,
+      submittedUpcomingCount: 0,
+      seasonSubmitted: false,
+      transfersCount: 0,
+      friendlyCount: 0,
+      predictionsCount,
+      adsCount,
+      interviewsCount,
+      techDefeatsCount: 0,
+      nextMatchSubmitted: false,
+      hasClub: false
+    });
+
+    rows.push({
+      id: ak,
+      kind: "spectator",
+      teamId: null,
+      teamName: "",
+      teamLogo: "",
+      comp: "",
+      compName: "Зритель / Прогнозы",
+      hasOwner: false,
+      code: "",
+      displayName,
+      ownerName: displayName,
+      telegramUsername,
+      tgId: cleanTg,
+      tgLinked: Boolean(cleanTg),
+      photoUrl,
+      onlineNow: false,
+      lastSeenAt,
+      lastLoginAt: lastSeenAt,
+      lastLineupAt: null,
+      visitsCount: Math.max(lastSeenAt ? 1 : 0, Math.min(20, Math.ceil((predictionsCount + adsCount) / 2))),
+      activeSessionsCount: 0,
+      lineupsSubmittedTotal: 0,
+      submittedUpcomingCount: 0,
+      totalScheduled: 0,
+      nextMatchSubmitted: false,
+      seasonSubmitted: false,
+      transfersCount: 0,
+      friendlyCount: 0,
+      predictionsCount,
+      adsCount,
+      interviewsCount,
+      techDefeatsCount: 0,
+      ...calc
+    });
+  }
+
+  rows.sort((a, b) =>
+    (b.score - a.score) ||
+    ((b.onlineNow ? 1 : 0) - (a.onlineNow ? 1 : 0)) ||
+    (Number(b.lastSeenAt || 0) - Number(a.lastSeenAt || 0)) ||
+    String(a.displayName || "").localeCompare(String(b.displayName || ""), "ru")
+  );
+  rows.forEach((r, idx) => {
+    r.rank = idx + 1;
+  });
+
+  const clubRows = rows.filter((r) => r.kind === "club");
+  const summary = {
+    season: curSeason,
+    totalUsers: rows.length,
+    clubManagersCount: clubRows.length,
+    spectatorsCount: rows.length - clubRows.length,
+    onlineNowCount: rows.filter((r) => r.onlineNow).length,
+    topCount: rows.filter((r) => r.tier === "top").length,
+    activeCount: rows.filter((r) => r.tier === "active").length,
+    lowCount: rows.filter((r) => r.tier === "low").length,
+    inactiveCount: rows.filter((r) => r.tier === "inactive").length,
+    removalCandidatesCount: clubRows.filter((r) => r.removalCandidate).length
+  };
+
+  res.json({
+    ok: 1,
+    summary,
+    topActive: rows.filter((r) => r.score > 0).slice(0, 10),
+    users: rows,
+    recentRemovals: Array.isArray(db.adminRemovedUsersLog) ? db.adminRemovedUsersLog.slice(0, 25) : []
+  });
+});
 function buildAdminAiStatusPayload() {
   syncSecretsFromDisk();
   const now = Date.now();
@@ -34847,6 +35305,134 @@ app.post("/api/admin/team-owner", admin, (req, res) => {
   }
   save();
   res.json({ ok: 1, team: pubTeam(t, true), hasOwner: isClubOwned(t.id) });
+});
+
+app.post("/api/admin/club/remove-user", admin, (req, res) => {
+  const tid = String(req.body?.teamId || "").trim();
+  const t = tid ? team(tid) : null;
+  if (!t) return fail(res, "Команда не найдена", 404);
+  if (ntTypeOfTid(t.id) || t.national || t.nationalForeign) {
+    return fail(res, "Сборные команды управляются только автоматически", 400);
+  }
+  const rotateCode = req.body?.rotateCode !== false;
+  const propagateFamily = !!req.body?.propagateFamily;
+  const clearActivity = req.body?.clearActivity !== false;
+  const clearOwnerProfile = req.body?.clearOwnerProfile !== false;
+  const reason = cleanTxt(req.body?.reason || "Неактивность / решение администратора", 140);
+
+  ensureTeamCodes();
+  const targetIds = propagateFamily ? [...new Set([t.id, ...clubFamilyOf(t.id)])] : [t.id];
+  const primaryProf = db.ownerProfiles?.[`club:${t.id}`] || null;
+  let primaryTgId = String(primaryProf?.telegramId || "").replace(/[^0-9]/g, "");
+  let primaryTgUsername = String(primaryProf?.telegramUsername || "").replace(/^@/, "");
+  if (!primaryTgId && db.telegramClubLinks) {
+    for (const [tgKey, linkedTid] of Object.entries(db.telegramClubLinks) as [string, string][]) {
+      if (linkedTid === t.id) {
+        primaryTgId = String(tgKey).replace(/^tg_/, "").replace(/[^0-9]/g, "");
+        break;
+      }
+    }
+  }
+  if (primaryTgId && !primaryTgUsername) {
+    primaryTgUsername = String(db.telegramUsers?.[`tg_${primaryTgId}`]?.username || "").replace(/^@/, "");
+  }
+  const removedOwnerName = String(
+    primaryProf?.displayName ||
+    (primaryTgId ? db.telegramUsers?.[`tg_${primaryTgId}`]?.displayName : "") ||
+    ""
+  ).trim();
+
+  let sessionsCleared = 0;
+  let tgLinksRemoved = 0;
+  let codesRotated = 0;
+  const usedCodes = new Set(Object.values(codeReg.clubs || {}).map(codeKey));
+  if (codeReg.admin) usedCodes.add(codeKey(codeReg.admin));
+  for (const tm of db.teams || []) {
+    if (tm?.code) usedCodes.add(codeKey(tm.code));
+  }
+
+  for (const targetId of targetIds) {
+    const tm = team(targetId);
+    if (!tm || ntTypeOfTid(tm.id) || tm.national || tm.nationalForeign) continue;
+    tm.hasOwner = false;
+
+    for (const [tok, sess] of Object.entries(db.sessions || {}) as [string, any][]) {
+      if (sess?.role === "club" && sess.teamId === tm.id) {
+        delete db.sessions[tok];
+        pgDeleteSession(tok);
+        sessionsCleared++;
+      }
+    }
+
+    for (const c of activeClientsMap.values()) {
+      if (c.role === "club" && c.teamId === tm.id) {
+        c.role = "guest";
+        c.teamId = "";
+        c.team = "";
+      }
+    }
+
+    if (db.telegramClubLinks && typeof db.telegramClubLinks === "object") {
+      for (const [tgKey, linkedTid] of Object.entries(db.telegramClubLinks) as [string, string][]) {
+        if (linkedTid === tm.id) {
+          delete db.telegramClubLinks[tgKey];
+          tgLinksRemoved++;
+        }
+      }
+    }
+
+    if (clearOwnerProfile && db.ownerProfiles) {
+      delete db.ownerProfiles[`club:${tm.id}`];
+    }
+    if (clearActivity && db.clubActivity) {
+      delete db.clubActivity[tm.id];
+    }
+
+    if (rotateCode) {
+      let freshCode = "";
+      while (!freshCode || usedCodes.has(codeKey(freshCode))) {
+        freshCode = mkCode();
+      }
+      usedCodes.add(codeKey(freshCode));
+      tm.code = freshCode;
+      codeReg.clubs ||= {};
+      codeReg.clubs[tm.name] = freshCode;
+      codesRotated++;
+    }
+  }
+
+  if (codesRotated > 0) saveCodeRegistry();
+
+  db.adminRemovedUsersLog ||= [];
+  const logItem = {
+    id: uid(),
+    at: Date.now(),
+    teamId: t.id,
+    teamName: t.name,
+    ownerName: removedOwnerName || (primaryTgUsername ? `@${primaryTgUsername}` : "Участник клуба"),
+    tgId: primaryTgId || "",
+    tgUsername: primaryTgUsername || "",
+    reason,
+    rotateCode: codesRotated > 0,
+    newCode: rotateCode ? t.code : undefined,
+    sessionsCleared,
+    tgLinksRemoved
+  };
+  db.adminRemovedUsersLog.unshift(logItem);
+  if (db.adminRemovedUsersLog.length > 100) db.adminRemovedUsersLog.length = 100;
+
+  save();
+  res.json({
+    ok: 1,
+    team: pubTeam(t, true),
+    hasOwner: isClubOwned(t.id),
+    newCode: t.code,
+    rotatedCode: codesRotated > 0,
+    sessionsCleared,
+    tgLinksRemoved,
+    affectedTeamIds: targetIds,
+    removedInfo: logItem
+  });
 });
 app.post("/api/admin/import", admin, async (req, res) => {
   const names = String(req.body.names || "").split(/[\n,;]+/).map((s) => s.trim()).filter(Boolean);

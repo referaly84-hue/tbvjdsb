@@ -15179,6 +15179,7 @@ function intraLineupForm(box, f, c, withT, app) {
 let AT = 'matches', AF = { comp: 'rpl', round: '' }, ADM_TRQ_TAB = 'pending', ADM_RPL_TR_TAB = 'pending', ADMIN_RENDER_SEQ = 0, AC_FILT = 'all', AP_TEAM_FILT = '', AP_QUERY = '';
 let PART_COMP = 'all', PART_STATUS = 'all', PART_Q = '', PART_SORT = 'league', PART_ONLY_CODES = false;
 const PART_EXPANDED = new Set();
+let UR_FILT = 'all', UR_SORT = 'score_desc', UR_Q = '';
 let BOT_MSG_MODE = 'all', BOT_MSG_Q = '', BOT_MSG_PARSE = 'HTML', BOT_MSG_TEXT = '', BOT_MSG_CUSTOM_ID = '';
 let BOT_MSG_LINK_TEAM = '', BOT_MSG_LAST_RES = null;
 const BOT_MSG_SEL = new Set();
@@ -15200,6 +15201,7 @@ async function pgAdmin(app) {
     ['clubs', 'Клубы и логотипы'],
     ['stadiums', `🏟️ Стадионы${ov.pendingSeasonTicketsCount ? ' (🎫 ' + ov.pendingSeasonTicketsCount + ')' : ''}`],
     ['participants', '👥 Участники'],
+    ['users_rating', '🏆 Рейтинг активности'],
     ['bot_msg', '✉️ Рассылка в бот'],
     ['channels', '📡 Каналы'],
     ['tv', '📺 ТВ'],
@@ -15301,6 +15303,96 @@ async function pgAdmin(app) {
           if (errEl) { errEl.textContent = err.message || 'Ошибка отправки'; errEl.style.display = 'block'; }
           btn.disabled = false;
           btn.textContent = prevTxt;
+        }
+      };
+    });
+  };
+
+  const openRemoveClubUserModal = (target, onRemoved) => {
+    const teamId = String(target?.teamId || '').trim();
+    const teamName = String(target?.teamName || 'Клуб').trim();
+    if (!teamId) return;
+    const ownerLabel = String(target?.ownerName || target?.displayName || '').trim();
+    const tgUser = String(target?.telegramUsername || '').replace(/^@/, '').trim();
+    const lastSeenLabel = target?.lastSeenText || 'неизвестно';
+    modal(`
+      <div style="max-width:520px;padding:4px">
+        <div class="row sp" style="margin-bottom:10px;gap:8px;align-items:flex-start">
+          <div>
+            <h3 style="margin:0;font-size:17px;color:#991b1b">🚫 Убрать пользователя из клуба</h3>
+            <div class="small muted" style="margin-top:4px">
+              Клуб: <b>${e(teamName)}</b>
+              ${ownerLabel ? ` · Пользователь: <b>${e(ownerLabel)}</b>` : ''}
+              ${tgUser ? ` (<span>@${e(tgUser)}</span>)` : ''}
+            </div>
+            ${target?.lastSeenText ? `<div class="small muted" style="margin-top:2px">Последняя активность: <b>${e(lastSeenLabel)}</b></div>` : ''}
+          </div>
+          <button type="button" class="btn alt sm" id="rcu_close_x">✕</button>
+        </div>
+
+        <div style="background:#fef2f2;border:1px solid #fecaca;border-radius:8px;padding:10px 12px;margin-bottom:12px;font-size:13px;color:#7f1d1d;line-height:1.45">
+          Будут выполнены следующие действия:
+          <ul style="margin:6px 0 0 18px;padding:0">
+            <li>Все активные сессии владельца в клубе будут немедленно завершены</li>
+            <li>Привязка Telegram и профиль владельца клуба будут откреплены</li>
+            <li>Клуб перейдёт под управление ИИ (без технических поражений за неявку)</li>
+          </ul>
+        </div>
+
+        <label style="display:block;font-size:13px;font-weight:600;margin-bottom:4px">Причина открепления (для журнала админки)</label>
+        <input id="rcu_reason" type="text" maxlength="120" value="Неактивность пользователя" placeholder="Например: Неактивен более 5 дней" style="width:100%;margin-bottom:10px">
+
+        <label class="small" style="display:flex;align-items:center;gap:8px;cursor:pointer;margin-bottom:8px">
+          <input type="checkbox" id="rcu_rotate_code" checked style="width:auto">
+          <span><b>🔄 Сменить код входа клуба</b> (рекомендуется — старый код перестанет работать)</span>
+        </label>
+        <label class="small" style="display:flex;align-items:center;gap:8px;cursor:pointer;margin-bottom:12px">
+          <input type="checkbox" id="rcu_family" style="width:auto">
+          <span>Также открепить пользователя от связанных команд (дубль / молодёжка)</span>
+        </label>
+
+        <div id="rcu_err" class="small" style="color:#b91c1c;margin-bottom:8px;display:none"></div>
+        <div class="row sp" style="gap:8px;justify-content:flex-end">
+          <button type="button" class="btn alt" id="rcu_cancel">Отмена</button>
+          <button type="button" class="btn red" id="rcu_confirm" style="font-weight:700">🚫 Удалить из клуба</button>
+        </div>
+      </div>
+    `, mEl => {
+      const closeM = () => mEl.remove();
+      mEl.querySelector('#rcu_close_x').onclick = closeM;
+      mEl.querySelector('#rcu_cancel').onclick = closeM;
+      mEl.querySelector('#rcu_confirm').onclick = async (ev) => {
+        const btn = ev.currentTarget;
+        const errEl = mEl.querySelector('#rcu_err');
+        const reason = String(mEl.querySelector('#rcu_reason')?.value || '').trim() || 'Неактивность пользователя';
+        const rotateCode = !!mEl.querySelector('#rcu_rotate_code')?.checked;
+        const propagateFamily = !!mEl.querySelector('#rcu_family')?.checked;
+        if (errEl) errEl.style.display = 'none';
+        btn.disabled = true;
+        const prev = btn.textContent;
+        btn.textContent = 'Удаление...';
+        try {
+          const res = await api('/admin/club/remove-user', {
+            teamId,
+            reason,
+            rotateCode,
+            propagateFamily
+          });
+          mEl.remove();
+          toast(
+            res?.rotatedCode && res?.newCode
+              ? `Пользователь убран из «${teamName}». Новый код клуба: ${res.newCode}`
+              : `Пользователь убран из «${teamName}», клуб переведён на ИИ`
+          );
+          if (typeof onRemoved === 'function') onRemoved(res);
+          else re();
+        } catch (err) {
+          if (errEl) {
+            errEl.textContent = err?.message || 'Не удалось убрать пользователя из клуба';
+            errEl.style.display = 'block';
+          }
+          btn.disabled = false;
+          btn.textContent = prev;
         }
       };
     });
@@ -15948,7 +16040,10 @@ async function pgAdmin(app) {
         <td class="l"><img class="t-logo md" src="${t.logo}" alt="${e(t.name)}"/></td>
         <td class="l"><b>${e(t.name)}</b>${t.country && t.comp === 'europe' ? `<div class="small muted">🌍 ${e(t.country)}</div>` : ''}${t.stadium ? `<div class="small muted"><button type="button" data-open-stadium="${e(t.stadiumId || t.id)}" style="background:none;border:0;padding:0;color:var(--green);cursor:pointer;font-size:12px;text-align:left">🏟 ${e(t.stadium)}${t.city ? ` · ${e(t.city)}` : ''}${t.stadiumInfo?.capacity ? ` (${Number(t.stadiumInfo.capacity).toLocaleString('ru-RU')})` : ''}</button></div>` : ''}</td>
         <td class="l" style="white-space:nowrap">
-          <button type="button" class="btn sm" data-toggle-owner="${t.id}" data-cur-owner="${t.hasOwner ? '1' : '0'}" style="${t.hasOwner ? 'background:#dcfce7;color:#166534;border:1px solid #86efac' : 'background:#eff6ff;color:#1d4ed8;border:1px solid #bfdbfe'}" title="${t.hasOwner ? 'Есть владелец (строгие обязательства, иначе ТП). Нажмите, чтобы передать ИИ' : 'Без владельца (ИИ выбирает состав и тактику, ТП не назначается). Нажмите, чтобы назначить владельца'}">${t.hasOwner ? '👤 Владелец' : '🤖 ИИ (без ТП)'}</button>
+          <div class="row" style="gap:4px;align-items:center;flex-wrap:nowrap">
+            <button type="button" class="btn sm" data-toggle-owner="${t.id}" data-cur-owner="${t.hasOwner ? '1' : '0'}" style="${t.hasOwner ? 'background:#dcfce7;color:#166534;border:1px solid #86efac' : 'background:#eff6ff;color:#1d4ed8;border:1px solid #bfdbfe'}" title="${t.hasOwner ? 'Есть владелец (строгие обязательства, иначе ТП). Нажмите, чтобы передать ИИ' : 'Без владельца (ИИ выбирает состав и тактику, ТП не назначается). Нажмите, чтобы назначить владельца'}">${t.hasOwner ? '👤 Владелец' : '🤖 ИИ (без ТП)'}</button>
+            ${t.hasOwner ? `<button type="button" class="btn sm" data-kick-owner="${t.id}" data-kick-name="${e(t.name)}" style="background:#fee2e2;color:#b91c1c;border:1px solid #fca5a5" title="Убрать пользователя из клуба, сбросить сессии/Telegram и обновить код входа">🚫 Убрать</button>` : ''}
+          </div>
         </td>
         <td class="l">${t.comp === 'europe' ? '<span class="tag sm" style="background:#eef2ff;color:#3730a3;border-color:#c7d2fe">🌍 Европа</span>' : e(compName(t.comp))}</td>
         <td class="l">${t.code ? `<span class="code" data-cp="${t.code}" style="cursor:pointer" title="Скопировать">${t.code}</span>` : '<span class="muted">—</span>'}</td>
@@ -15967,6 +16062,12 @@ async function pgAdmin(app) {
         res => res.hasOwner ? `«${res.team?.name}»: назначен статус «С владельцем» (ТП за невыполнение)` : `«${res.team?.name}»: переведён под управление ИИ (без ТП)`);
       if (r) re();
       else b.disabled = false;
+    });
+    ab.querySelectorAll('[data-kick-owner]').forEach(b => b.onclick = () => {
+      openRemoveClubUserModal({
+        teamId: b.dataset.kickOwner,
+        teamName: b.dataset.kickName || ''
+      }, () => re());
     });
 
     const openPopulateClubModal = (targetTeam, onDone) => {
@@ -16760,6 +16861,9 @@ async function pgAdmin(app) {
             </td>
             <td style="text-align:right;white-space:nowrap">
               <div class="row" style="gap:4px;justify-content:flex-end;flex-wrap:wrap">
+                ${(p.hasOwner || p.ownerName || p.tgLinked || p.activeSessionsCount > 0 || p.lastLoginAt)
+                  ? `<button type="button" class="btn sm" data-part-kick="${e(p.id)}" data-part-kick-team="${e(p.name)}" data-part-kick-owner="${e(p.ownerName || '')}" data-part-kick-user="${e(p.telegramUsername || '')}" data-part-kick-seen="${e(fmtAgoRu(p.lastSeenAt || p.lastLoginAt))}" style="background:#fee2e2;color:#b91c1c;border:1px solid #fca5a5" title="Убрать пользователя из клуба (сброс сессий, Telegram и кода)">🚫 Убрать</button>`
+                  : ''}
                 ${p.tgId
                   ? `<button type="button" class="btn sm" data-part-msg="${e(p.tgId)}" data-part-label="${e(p.ownerName || '')}" data-part-user="${e(p.telegramUsername || '')}" data-part-team="${e(p.name)}" style="background:#0284c7;color:#fff" title="Отправить личное сообщение в Telegram-бот">✉️ В бот</button>`
                   : `<button type="button" class="btn alt sm" data-part-link-tg="${e(p.id)}" title="Привязать Telegram ID этого участника">+ TG</button>`}
@@ -16780,6 +16884,7 @@ async function pgAdmin(app) {
             <div class="small muted">Отслеживание последних заходов, онлайна, сезонной заявки и подачи составов на предстоящие туры.</div>
           </div>
           <div class="row" style="gap:6px;flex-wrap:wrap">
+            <button type="button" class="btn sm" id="part_open_rating_btn" style="background:#7c3aed;color:#fff">🏆 Топ активных</button>
             <button type="button" class="btn sm" id="part_open_bot_msg_btn" style="background:#0284c7;color:#fff">✉️ Рассылка в бот</button>
             <button type="button" class="btn alt sm" id="part_refresh_btn">🔄 Обновить</button>
           </div>
@@ -16885,6 +16990,17 @@ async function pgAdmin(app) {
           location.hash = '#/club';
         };
       });
+      ab.querySelectorAll('#part_tbody [data-part-kick]').forEach(b => {
+        b.onclick = () => {
+          openRemoveClubUserModal({
+            teamId: b.dataset.partKick,
+            teamName: b.dataset.partKickTeam,
+            ownerName: b.dataset.partKickOwner,
+            telegramUsername: b.dataset.partKickUser,
+            lastSeenText: b.dataset.partKickSeen
+          }, () => re());
+        };
+      });
       ab.querySelectorAll('#part_tbody [data-part-msg]').forEach(b => {
         b.onclick = () => {
           openQuickBotMsgModal({
@@ -16915,6 +17031,7 @@ async function pgAdmin(app) {
     };
 
     paintParticipantsTable();
+    if ($('#part_open_rating_btn')) $('#part_open_rating_btn').onclick = () => { AT = 'users_rating'; re(); };
     if ($('#part_open_bot_msg_btn')) $('#part_open_bot_msg_btn').onclick = () => { AT = 'bot_msg'; re(); };
     if ($('#part_refresh_btn')) $('#part_refresh_btn').onclick = re;
     if ($('#part_q')) $('#part_q').oninput = ev => { PART_Q = ev.target.value || ''; paintParticipantsTable(); };
@@ -16922,6 +17039,324 @@ async function pgAdmin(app) {
     if ($('#part_status')) $('#part_status').onchange = ev => { PART_STATUS = ev.target.value; paintParticipantsTable(); };
     if ($('#part_sort')) $('#part_sort').onchange = ev => { PART_SORT = ev.target.value; paintParticipantsTable(); };
     if ($('#part_only_codes')) $('#part_only_codes').onchange = ev => { PART_ONLY_CODES = !!ev.target.checked; paintParticipantsTable(); };
+  }
+  else if (AT === 'users_rating') {
+    const resp = await api('/admin/users-rating');
+    if (renderSeq !== ADMIN_RENDER_SEQ || !ab.isConnected) return;
+    const sum = resp.summary || {};
+    const allUsers = Array.isArray(resp.users) ? resp.users : [];
+    const topActive = Array.isArray(resp.topActive) ? resp.topActive : [];
+    const recentRemovals = Array.isArray(resp.recentRemovals) ? resp.recentRemovals : [];
+
+    const fmtAgoRu = (ts) => {
+      if (!ts) return 'Ни разу';
+      const diff = Math.max(0, Date.now() - Number(ts));
+      const mins = Math.floor(diff / 60000);
+      if (mins < 1) return 'Только что';
+      if (mins < 60) return `${mins} мин. назад`;
+      const hrs = Math.floor(mins / 60);
+      if (hrs < 24) return `${hrs} ч. назад`;
+      const days = Math.floor(hrs / 24);
+      return `${days} дн. назад`;
+    };
+    const fmtMskDt = (ts) => {
+      if (!ts) return '—';
+      try {
+        return new Date(Number(ts)).toLocaleString('ru-RU', {
+          timeZone: 'Europe/Moscow',
+          day: '2-digit',
+          month: '2-digit',
+          hour: '2-digit',
+          minute: '2-digit'
+        }) + ' МСК';
+      } catch {
+        return '—';
+      }
+    };
+    const tierBadgeHtml = (u) => {
+      if (u.onlineNow) {
+        return '<span class="tag sm" style="background:#dcfce7;color:#15803d;border-color:#86efac;font-weight:700">🟢 Онлайн</span>';
+      }
+      if (u.tier === 'top') {
+        return '<span class="tag sm" style="background:#fef3c7;color:#b45309;border-color:#fcd34d;font-weight:700">🔥 Топ-актив</span>';
+      }
+      if (u.tier === 'active') {
+        return '<span class="tag sm" style="background:#ecfdf5;color:#047857;border-color:#a7f3d0;font-weight:700">🟢 Активен</span>';
+      }
+      if (u.tier === 'low') {
+        return '<span class="tag sm" style="background:#ffedd5;color:#c2410c;border-color:#fdba74;font-weight:700">🟡 Слабый</span>';
+      }
+      return '<span class="tag sm" style="background:#fee2e2;color:#b91c1c;border-color:#fca5a5;font-weight:700">🔴 Неактивен</span>';
+    };
+    const safeImgUrl = (url) => {
+      const s = String(url || '').trim();
+      if (!s) return '';
+      if (/^(https?:\/\/|\/|data:image\/(png|jpeg|jpg|webp|svg\+xml))/i.test(s)) return s;
+      return '';
+    };
+
+    const filterUsers = () => {
+      const qNorm = String(UR_Q || '').toLowerCase().replace(/ё/g, 'е').trim();
+      let list = allUsers.filter(u => {
+        if (UR_FILT === 'clubs' && u.kind !== 'club') return false;
+        if (UR_FILT === 'top' && u.tier !== 'top') return false;
+        if (UR_FILT === 'candidates' && !u.removalCandidate) return false;
+        if (UR_FILT === 'inactive' && u.tier !== 'inactive' && u.tier !== 'low') return false;
+        if (UR_FILT === 'spectators' && u.kind !== 'spectator') return false;
+        if (qNorm) {
+          const hay = `${u.displayName || ''} ${u.teamName || ''} ${u.telegramUsername || ''} ${u.tgId || ''} ${u.compName || ''}`.toLowerCase().replace(/ё/g, 'е');
+          if (!hay.includes(qNorm)) return false;
+        }
+        return true;
+      });
+      if (UR_SORT === 'score_asc') {
+        list = [...list].sort((a, b) => (a.score - b.score) || (Number(a.lastSeenAt || 0) - Number(b.lastSeenAt || 0)));
+      } else if (UR_SORT === 'recent') {
+        list = [...list].sort((a, b) => (b.onlineNow ? 1 : 0) - (a.onlineNow ? 1 : 0) || (Number(b.lastSeenAt || 0) - Number(a.lastSeenAt || 0)) || (b.score - a.score));
+      } else if (UR_SORT === 'lineups') {
+        list = [...list].sort((a, b) => (b.lineupsSubmittedTotal - a.lineupsSubmittedTotal) || (b.score - a.score));
+      } else {
+        list = [...list].sort((a, b) => (a.rank - b.rank));
+      }
+      return list;
+    };
+
+    const medalOf = (idx) => idx === 0 ? '🥇' : idx === 1 ? '🥈' : idx === 2 ? '🥉' : `#${idx + 1}`;
+
+    ab.innerHTML = `
+      <div class="panel" style="margin-bottom:12px">
+        <div class="row sp" style="gap:10px;flex-wrap:wrap;margin-bottom:12px">
+          <div>
+            <h3 style="margin:0;font-size:17px">🏆 Рейтинг активности пользователей (${e(sum.season || '')})</h3>
+            <div class="small muted">Оценка строится по реальным действиям: онлайн и визиты, поданные составы, заявка на сезон, трансферы, прогнозы и реклама (с вычетом ТП).</div>
+          </div>
+          <div class="row" style="gap:6px;flex-wrap:wrap">
+            <button type="button" class="btn alt sm" id="ur_open_part_btn">👥 Участники клубов</button>
+            <button type="button" class="btn alt sm" id="ur_refresh_btn">🔄 Обновить</button>
+          </div>
+        </div>
+
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-bottom:14px">
+          <div style="background:#f8fafc;border:1px solid #cbd5e1;border-radius:10px;padding:10px 12px">
+            <div style="font-size:20px;font-weight:800;color:#0f172a">${sum.totalUsers || 0}</div>
+            <div class="small" style="color:#334155;font-weight:600">👤 Всего в рейтинге</div>
+            <div class="muted" style="font-size:11px">В клубах: ${sum.clubManagersCount || 0} · Зрители: ${sum.spectatorsCount || 0}</div>
+          </div>
+          <div style="background:#fffbeb;border:1px solid #fcd34d;border-radius:10px;padding:10px 12px">
+            <div style="font-size:20px;font-weight:800;color:#b45309">${sum.topCount || 0}</div>
+            <div class="small" style="color:#92400e;font-weight:600">🔥 Топ-актив</div>
+            <div class="muted" style="font-size:11px">Онлайн сейчас: ${sum.onlineNowCount || 0}</div>
+          </div>
+          <div style="background:#f0fdf4;border:1px solid #86efac;border-radius:10px;padding:10px 12px">
+            <div style="font-size:20px;font-weight:800;color:#15803d">${sum.activeCount || 0}</div>
+            <div class="small" style="color:#166534;font-weight:600">🟢 Активные</div>
+            <div class="muted" style="font-size:11px">Слабые (1–3 дн.): ${sum.lowCount || 0}</div>
+          </div>
+          <div style="background:#fef2f2;border:1px solid #fecaca;border-radius:10px;padding:10px 12px">
+            <div style="font-size:20px;font-weight:800;color:#b91c1c">${sum.inactiveCount || 0}</div>
+            <div class="small" style="color:#991b1b;font-weight:600">🔴 Неактивные</div>
+            <div class="muted" style="font-size:11px">Кандидаты на снятие с клуба: ${sum.removalCandidatesCount || 0}</div>
+          </div>
+        </div>
+
+        ${topActive.length ? `
+          <div style="margin-bottom:14px">
+            <div style="font-size:13px;font-weight:800;color:#1e293b;margin-bottom:8px">👑 Топ самых активных пользователей</div>
+            <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:8px">
+              ${topActive.slice(0, 8).map((u, idx) => {
+                const avatar = safeImgUrl(u.teamLogo) || safeImgUrl(u.photoUrl);
+                return `
+                  <div style="background:${idx === 0 ? 'linear-gradient(135deg,#fffbeb,#fef3c7)' : '#ffffff'};border:1.5px solid ${idx === 0 ? '#f59e0b' : (idx < 3 ? '#cbd5e1' : '#e2e8f0')};border-radius:10px;padding:10px;display:flex;flex-direction:column;gap:6px">
+                    <div class="row sp" style="gap:6px;align-items:flex-start">
+                      <div class="row" style="gap:8px;align-items:center;min-width:0;flex:1">
+                        <span style="font-size:16px;font-weight:800;flex-shrink:0">${medalOf(idx)}</span>
+                        ${avatar ? `<img src="${e(avatar)}" alt="" style="width:26px;height:26px;border-radius:6px;object-fit:contain;flex-shrink:0">` : ''}
+                        <div style="min-width:0">
+                          <div style="font-weight:700;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${e(u.displayName)}</div>
+                          <div class="small muted" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${u.teamName ? `${e(u.teamName)} · ${e(u.compName)}` : 'Зритель / Прогнозы'}</div>
+                        </div>
+                      </div>
+                      <span class="tag sm" style="background:#0f172a;color:#fff;font-weight:800;flex-shrink:0">${u.score} б.</span>
+                    </div>
+                    <div class="row sp" style="gap:6px;flex-wrap:wrap;font-size:11px;color:#475569">
+                      <span>${u.onlineNow ? '🟢 Онлайн' : `🕒 ${e(fmtAgoRu(u.lastSeenAt))}`}</span>
+                      <span>📋 ${u.lineupsSubmittedTotal} сост. · 🎯 ${u.predictionsCount} прог.</span>
+                    </div>
+                  </div>`;
+              }).join('')}
+            </div>
+          </div>
+        ` : ''}
+
+        <div class="row" style="gap:8px;flex-wrap:wrap;align-items:center">
+          <input id="ur_q" type="search" value="${e(UR_Q)}" placeholder="🔍 Поиск пользователя, клуба или @username..." style="flex:1;min-width:210px">
+          <select id="ur_filt" style="min-width:210px">
+            <option value="all" ${UR_FILT === 'all' ? 'selected' : ''}>Все пользователи (${allUsers.length})</option>
+            <option value="clubs" ${UR_FILT === 'clubs' ? 'selected' : ''}>🏟️ Менеджеры клубов (${sum.clubManagersCount || 0})</option>
+            <option value="candidates" ${UR_FILT === 'candidates' ? 'selected' : ''}>⚠️ Кандидаты на удаление из клуба (${sum.removalCandidatesCount || 0})</option>
+            <option value="top" ${UR_FILT === 'top' ? 'selected' : ''}>🔥 Топ-актив (${sum.topCount || 0})</option>
+            <option value="inactive" ${UR_FILT === 'inactive' ? 'selected' : ''}>🔴 Неактивные и слабые</option>
+            <option value="spectators" ${UR_FILT === 'spectators' ? 'selected' : ''}>🎫 Зрители без клуба (${sum.spectatorsCount || 0})</option>
+          </select>
+          <select id="ur_sort" style="min-width:205px">
+            <option value="score_desc" ${UR_SORT === 'score_desc' ? 'selected' : ''}>Сорт: Топ активных (баллы ↓)</option>
+            <option value="score_asc" ${UR_SORT === 'score_asc' ? 'selected' : ''}>Сорт: Неактивные (баллы ↑)</option>
+            <option value="recent" ${UR_SORT === 'recent' ? 'selected' : ''}>Сорт: Свежие визиты</option>
+            <option value="lineups" ${UR_SORT === 'lineups' ? 'selected' : ''}>Сорт: По поданным составам</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="row sp" style="margin-bottom:8px;flex-wrap:wrap;gap:6px">
+          <div class="small muted" id="ur_shown_count"></div>
+        </div>
+        <div class="wrap" style="overflow-x:auto">
+          <table style="width:100%;font-size:13px">
+            <thead>
+              <tr>
+                <th>#</th>
+                <th class="l">Пользователь / Клуб</th>
+                <th>Уровень</th>
+                <th>Баллы</th>
+                <th class="l">Активность в клубе и на сайте</th>
+                <th class="l">Последний визит</th>
+                <th></th>
+              </tr>
+            </thead>
+            <tbody id="ur_tbody"></tbody>
+          </table>
+        </div>
+      </div>
+
+      ${recentRemovals.length ? `
+        <div class="panel" style="margin-top:12px">
+          <h4 style="margin:0 0 8px;font-size:14px">🗂️ Последние удаления из клубов (${recentRemovals.length})</h4>
+          <div style="display:grid;gap:6px">
+            ${recentRemovals.slice(0, 8).map(rm => `
+              <div class="row sp" style="padding:6px 10px;border-radius:8px;background:#f8fafc;border:1px solid #e2e8f0;font-size:12px;gap:8px;flex-wrap:wrap">
+                <div>
+                  <b>${e(rm.teamName || 'Клуб')}</b> · снят: <b>${e(rm.ownerName || 'Участник')}</b>
+                  ${rm.tgUsername ? ` (<span>@${e(rm.tgUsername)}</span>)` : ''}
+                  ${rm.reason ? ` — <span class="muted">${e(rm.reason)}</span>` : ''}
+                </div>
+                <div class="small muted">${e(fmtMskDt(rm.at))}${rm.rotateCode ? ' · код обновлён' : ''}</div>
+              </div>
+            `).join('')}
+          </div>
+        </div>
+      ` : ''}
+    `;
+
+    const paintUsersTable = () => {
+      const list = filterUsers();
+      const cntEl = $('#ur_shown_count');
+      const tbody = $('#ur_tbody');
+      if (cntEl) cntEl.textContent = `Показано пользователей: ${list.length} из ${allUsers.length}`;
+      if (!tbody) return;
+      if (!list.length) {
+        tbody.innerHTML = '<tr><td colspan="7" class="empty">По выбранным фильтрам пользователей нет.</td></tr>';
+        return;
+      }
+      tbody.innerHTML = list.map(u => {
+        const logoUrl = safeImgUrl(u.teamLogo);
+        const photoUrl = safeImgUrl(u.photoUrl);
+        const bd = u.breakdown || {};
+        return `
+          <tr style="${u.removalCandidate ? 'background:#fff5f5' : ''}">
+            <td style="font-weight:800;white-space:nowrap">${u.rank <= 3 ? medalOf(u.rank - 1) : `#${u.rank}`}</td>
+            <td class="l" style="min-width:210px">
+              <div class="row" style="gap:8px;align-items:center">
+                ${logoUrl
+                  ? `<img src="${e(logoUrl)}" class="t-logo sm" alt="">`
+                  : (photoUrl ? `<img src="${e(photoUrl)}" style="width:24px;height:24px;border-radius:50%;object-fit:cover" alt="">` : '')}
+                <div>
+                  <div style="font-weight:700">${e(u.displayName)}</div>
+                  <div class="small muted">
+                    ${u.teamName
+                      ? `<b class="team-clickable" data-open-team-stats="${e(u.teamId)}" style="cursor:pointer">${e(u.teamName)}</b> · ${e(u.compName)}`
+                      : '🎫 Зритель / Прогнозы'}
+                    ${u.telegramUsername ? ` · @${e(u.telegramUsername)}` : ''}
+                  </div>
+                </div>
+              </div>
+            </td>
+            <td style="white-space:nowrap">
+              ${tierBadgeHtml(u)}
+              ${u.removalCandidate ? '<div style="font-size:10.5px;color:#b91c1c;font-weight:700;margin-top:2px">⚠️ Кандидат на снятие</div>' : ''}
+            </td>
+            <td style="white-space:nowrap">
+              <span class="tag sm" style="background:#0f172a;color:#fff;font-weight:800;font-size:12px">${u.score} б.</span>
+              <div class="small muted" style="font-size:10px;margin-top:2px" title="Свежесть + Визиты + Составы + Клуб + Интерактив - ТП">
+                +${bd.recencyPts || 0}/+${bd.visitsPts || 0}/+${bd.lineupsPts || 0}${bd.techPenalty ? `/<span style="color:#dc2626">-${bd.techPenalty}</span>` : ''}
+              </div>
+            </td>
+            <td class="l" style="min-width:220px;font-size:12px">
+              <div>
+                ${u.kind === 'club'
+                  ? `Составы: <b>${u.lineupsSubmittedTotal}</b>${u.totalScheduled ? ` (ближ.: ${u.nextMatchSubmitted ? '✅' : '❌'}, ${u.submittedUpcomingCount}/${u.totalScheduled})` : ''} · Заявка: ${u.seasonSubmitted ? '✅' : '—'}`
+                  : 'Без клуба'}
+              </div>
+              <div class="small muted">
+                Визиты: <b>${u.visitsCount}</b> · Трансферы: ${u.transfersCount} · Прогнозы: ${u.predictionsCount} · Реклама: ${u.adsCount}${u.techDefeatsCount ? ` · <span style="color:#dc2626;font-weight:700">ТП: ${u.techDefeatsCount}</span>` : ''}
+              </div>
+            </td>
+            <td class="l" style="white-space:nowrap;font-size:12px">
+              <div><b>${e(fmtAgoRu(u.lastSeenAt))}</b></div>
+              <div class="small muted">${e(fmtMskDt(u.lastSeenAt))}</div>
+            </td>
+            <td style="text-align:right;white-space:nowrap">
+              <div class="row" style="gap:4px;justify-content:flex-end;flex-wrap:wrap">
+                ${u.kind === 'club' && u.teamId
+                  ? `<button type="button" class="btn sm" data-ur-kick="${e(u.teamId)}" data-ur-team="${e(u.teamName)}" data-ur-owner="${e(u.displayName)}" data-ur-user="${e(u.telegramUsername || '')}" data-ur-seen="${e(fmtAgoRu(u.lastSeenAt))}" style="background:#fee2e2;color:#b91c1c;border:1px solid #fca5a5" title="Убрать пользователя из клуба">🚫 Убрать</button>`
+                  : ''}
+                ${u.tgId
+                  ? `<button type="button" class="btn sm" data-ur-msg="${e(u.tgId)}" data-ur-label="${e(u.displayName)}" data-ur-user="${e(u.telegramUsername || '')}" data-ur-team="${e(u.teamName || '')}" style="background:#0284c7;color:#fff" title="Написать в Telegram-бот">✉️ В бот</button>`
+                  : ''}
+                ${u.teamId
+                  ? `<button type="button" class="btn alt sm" data-ur-club="${e(u.teamId)}" title="Открыть кабинет клуба">🏟️ Клуб</button>`
+                  : ''}
+              </div>
+            </td>
+          </tr>
+        `;
+      }).join('');
+
+      ab.querySelectorAll('#ur_tbody [data-ur-kick]').forEach(b => {
+        b.onclick = () => {
+          openRemoveClubUserModal({
+            teamId: b.dataset.urKick,
+            teamName: b.dataset.urTeam,
+            ownerName: b.dataset.urOwner,
+            telegramUsername: b.dataset.urUser,
+            lastSeenText: b.dataset.urSeen
+          }, () => re());
+        };
+      });
+      ab.querySelectorAll('#ur_tbody [data-ur-msg]').forEach(b => {
+        b.onclick = () => {
+          openQuickBotMsgModal({
+            tgId: b.dataset.urMsg,
+            label: b.dataset.urLabel,
+            username: b.dataset.urUser,
+            teamName: b.dataset.urTeam
+          });
+        };
+      });
+      ab.querySelectorAll('#ur_tbody [data-ur-club]').forEach(b => {
+        b.onclick = () => {
+          CLUB_TID = b.dataset.urClub;
+          location.hash = '#/club';
+        };
+      });
+    };
+
+    paintUsersTable();
+    if ($('#ur_open_part_btn')) $('#ur_open_part_btn').onclick = () => { AT = 'participants'; re(); };
+    if ($('#ur_refresh_btn')) $('#ur_refresh_btn').onclick = re;
+    if ($('#ur_q')) $('#ur_q').oninput = ev => { UR_Q = ev.target.value || ''; paintUsersTable(); };
+    if ($('#ur_filt')) $('#ur_filt').onchange = ev => { UR_FILT = ev.target.value; paintUsersTable(); };
+    if ($('#ur_sort')) $('#ur_sort').onchange = ev => { UR_SORT = ev.target.value; paintUsersTable(); };
   }
   else if (AT === 'bot_msg') {
     const data = await api('/admin/telegram/recipients');

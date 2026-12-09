@@ -5264,7 +5264,22 @@ async function pgMatch(app, id) {
   const myToken = ++S.matchToken;
   const isAlive = () => S.matchToken === myToken && location.hash.includes(id);
 
-  M = await api('/match/' + id);
+  try {
+    M = await api('/match/' + id);
+  } catch (err) {
+    if (!isAlive()) return;
+    app.innerHTML = `
+      <div style="margin-bottom:12px">
+        <button type="button" class="btn alt sm" id="pm_err_back">← Назад</button>
+      </div>
+      <div class="panel" style="padding:20px;text-align:center">
+        <div style="font-size:28px;margin-bottom:8px">🔒</div>
+        <h3 style="margin:0 0 6px">Матч недоступен</h3>
+        <div class="muted small">${e(err?.message || 'Этот закрытый товарищеский матч могут видеть только клубы-участники и администратор.')}</div>
+      </div>`;
+    app.querySelector('#pm_err_back')?.addEventListener('click', () => history.back());
+    return;
+  }
   if (!isAlive() || !M.fixture) return;
   evs = (M.events || []).slice();
   mtab = 'live';
@@ -5336,7 +5351,8 @@ async function pgMatch(app, id) {
     document.addEventListener('visibilitychange', onVisChange);
     S.matchCleanup = cleanupLive;
 
-    const es = new EventSource('/api/live/' + encodeURIComponent(id) + '?after=' + lastEvIdx());
+    const esTok = S.tok ? '&token=' + encodeURIComponent(S.tok) : '';
+    const es = new EventSource('/api/live/' + encodeURIComponent(id) + '?after=' + lastEvIdx() + esTok);
     S.es = es;
     es.onopen = () => {
       lastSseAt = Date.now();

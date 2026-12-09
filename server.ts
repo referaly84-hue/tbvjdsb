@@ -15051,7 +15051,7 @@ function agg() {
     o[k] = (o[k] || 0) + v;
   };
   const doneSorted = seasonFx()
-    .filter((f) => f.status === "done" && f.st)
+    .filter((f) => f.status === "done" && f.st && !isClosedFriendly(f))
     .sort((a, b) => String(a.date || "").localeCompare(String(b.date || "")) || String(a.time || "").localeCompare(String(b.time || "")));
   for (const f of doneSorted) {
     for (const [pid, s] of Object.entries(f.st.players || {}) as any[]) {
@@ -26657,7 +26657,7 @@ app.use((req, res, next) => {
     req.me = null;
     return next();
   }
-  const token = req.headers["x-token"];
+  const token = String(req.headers["x-token"] || (req.path.startsWith("/api/live/") ? req.query?.token : "") || "").trim();
   const rawCode = req.headers["x-code"] || "";
   let session = token ? db.sessions[token] : null;
   if (rawCode) {
@@ -26709,6 +26709,16 @@ function canManageClubId(me: any, targetTid: string) {
     if (isMainClubTeam(homeTeam) && clubFamilyOf(me.teamId).includes(targetTid)) {
       return true;
     }
+  }
+  return false;
+}
+function canViewFixture(me: any, f: any): boolean {
+  if (!f) return false;
+  if (!isClosedFriendly(f)) return true;
+  if (!me) return false;
+  if (me.role === "admin") return true;
+  if (me.role === "club") {
+    return Boolean((f.home && canManageClubId(me, f.home)) || (f.away && canManageClubId(me, f.away)));
   }
   return false;
 }
@@ -27429,7 +27439,7 @@ app.get("/api/state", (req, res) => {
       : 0,
     clubMatchLocks: getClubMatchLocksForState(req),
     hasLLM: hasLLM(),
-    live: db.fixtures.filter((f) => f.status === "live").map(pubFx),
+    live: db.fixtures.filter((f) => f.status === "live" && canViewFixture(req.me, f)).map(pubFx),
     liveDraw: {
       active: !!db.liveDraw?.active,
       tournament: db.liveDraw?.tournament || "cup_rpl",
@@ -27528,7 +27538,7 @@ app.get("/api/weather/city/:cityName", async (req, res) => {
   res.json(w);
 });
 app.get("/api/fixtures", (req, res) => {
-  let l = seasonFx();
+  let l = seasonFx().filter((f) => canViewFixture(req.me, f));
   if (req.query.comp) l = l.filter((f) => f.comp === req.query.comp);
   if (req.query.team) l = l.filter((f) => f.home === req.query.team || f.away === req.query.team);
   l = l.sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time));
@@ -27622,6 +27632,9 @@ function getHeadToHead(homeTid, awayTid, currentFixtureId) {
 app.get("/api/match/:id", async (req, res) => {
   const f = fx(req.params.id);
   if (!f) return fail(res, "\u041C\u0430\u0442\u0447 \u043D\u0435 \u043D\u0430\u0439\u0434\u0435\u043D", 404);
+  if (!canViewFixture(req.me, f)) {
+    return fail(res, "Этот закрытый товарищеский матч доступен только клубам-участникам и администратору", 403);
+  }
   const m = await ensureMatch(f.id);
   const isAdm = req.me?.role === "admin";
   const isTechDefeat = !!f.tech;
@@ -28084,6 +28097,7 @@ function sanitizeInterviewAnswer(rawAns: string, playerName: string): string {
 app.post("/api/match/:id/interview", async (req, res) => {
   const f = fx(req.params.id);
   if (!f || f.status !== "done") return fail(res, "Матч ещё не завершён");
+  if (!canViewFixture(req.me, f)) return fail(res, "Этот закрытый товарищеский матч доступен только клубам-участникам и администратору", 403);
   if (f.tech) return fail(res, "Матч завершился техническим поражением — интервью не проводилось", 400);
   const m = await ensureMatch(f.id);
   const HName = tn(f.home), AName = tn(f.away);
@@ -29753,6 +29767,10 @@ app.post("/api/admin/schedule/delete", admin, (req, res) => {
   res.json({ ok: 1, season: targetSeason, deletedCount, remainingFixtures: db.fixtures.length });
 });
 app.get("/api/live/:id", async (req, res) => {
+  const fAccess = fx(req.params.id);
+  if (fAccess && !canViewFixture(req.me, fAccess)) {
+    return fail(res, "Этот закрытый товарищеский матч доступен только клубам-участникам и администратору", 403);
+  }
   res.set({
     "Content-Type": "text/event-stream; charset=utf-8",
     "Cache-Control": "no-cache, no-transform",
@@ -30118,7 +30136,7 @@ app.get("/api/player/:id/stats", async (req, res) => {
   const recentMatches: any[] = [];
 
   const doneFixtures = (db.fixtures || [])
-    .filter((f: any) => f && f.status === "done" && f.st?.players && f.st.players[pid])
+    .filter((f: any) => f && f.status === "done" && f.st?.players && f.st.players[pid] && canViewFixture(req.me, f))
     .sort((a: any, b: any) => String(b.date || "").localeCompare(String(a.date || "")) || String(b.time || "").localeCompare(String(a.time || "")));
 
   for (const f of doneFixtures) {
@@ -30322,29 +30340,29 @@ app.get("/api/derbies", (req, res) => {
     bLogo: teamLogo(d.b)
   })));
 });
-async function getTeamStats(teamId, query, includePortrait = false) {
+async function getTeamStats(teamId, query, includePortrait = false, viewerMe: any = null) {
   const t = team(teamId);
   if (!t) return null;
   const period = String(query.period || "season").toLowerCase();
   const targetComp = String(query.comp || "all").toLowerCase();
   const allTeamDoneFx = (db.fixtures || []).filter(
-    (f) => f.status === "done" && (f.home === teamId || f.away === teamId)
+    (f) => f.status === "done" && (f.home === teamId || f.away === teamId) && canViewFixture(viewerMe, f)
   );
   const availableMonths = [...new Set(
     allTeamDoneFx.map((f) => String(f.date || "").slice(0, 7)).filter(Boolean)
   )].sort();
   if (!availableMonths.length) {
     const scheduledMonths = [...new Set(
-      (db.fixtures || []).filter((f) => (f.home === teamId || f.away === teamId) && f.date).map((f) => String(f.date || "").slice(0, 7)).filter(Boolean)
+      (db.fixtures || []).filter((f) => (f.home === teamId || f.away === teamId) && f.date && canViewFixture(viewerMe, f)).map((f) => String(f.date || "").slice(0, 7)).filter(Boolean)
     )].sort();
     availableMonths.push(...scheduledMonths);
   }
   const availableSeasons = [...new Set(
-    (db.fixtures || []).filter((f) => f.home === teamId || f.away === teamId).map((f) => f.season || S()).filter(Boolean)
+    (db.fixtures || []).filter((f) => (f.home === teamId || f.away === teamId) && canViewFixture(viewerMe, f)).map((f) => f.season || S()).filter(Boolean)
   )].sort();
   if (!availableSeasons.includes(S())) availableSeasons.push(S());
   const availableComps = [...new Set(
-    (db.fixtures || []).filter((f) => f.home === teamId || f.away === teamId).map((f) => f.comp).filter(Boolean)
+    (db.fixtures || []).filter((f) => (f.home === teamId || f.away === teamId) && canViewFixture(viewerMe, f)).map((f) => f.comp).filter(Boolean)
   )];
   let activeMonth = String(query.month || "").trim();
   if (!activeMonth || !availableMonths.includes(activeMonth)) {
@@ -30777,7 +30795,7 @@ async function getTeamStats(teamId, query, includePortrait = false) {
 }
 app.get("/api/team/:id/stats", async (req, res) => {
   try {
-    const stats = await getTeamStats(req.params.id, req.query, req.me?.role === "admin");
+    const stats = await getTeamStats(req.params.id, req.query, req.me?.role === "admin", req.me);
     if (!stats) return fail(res, "\u041A\u043E\u043C\u0430\u043D\u0434\u0430 \u043D\u0435 \u043D\u0430\u0439\u0434\u0435\u043D\u0430", 404);
     res.json(stats);
   } catch (err: any) {
@@ -30787,7 +30805,7 @@ app.get("/api/team/:id/stats", async (req, res) => {
 });
 app.get("/api/club/stats", needClub, async (req, res) => {
   try {
-    const stats = await getTeamStats(req.tid, req.query, req.me?.role === "admin");
+    const stats = await getTeamStats(req.tid, req.query, req.me?.role === "admin", req.me);
     if (!stats) return fail(res, "\u041A\u043B\u0443\u0431 \u043D\u0435 \u043D\u0430\u0439\u0434\u0435\u043D", 404);
     res.json(stats);
   } catch (err: any) {
@@ -30888,7 +30906,7 @@ app.get("/api/stadiums/:id", (req, res) => {
         city: t.city || st!.city,
         coachName: getCoachForTeam(t.id)?.name || null
       }));
-    const allAtStadium = (db.fixtures || []).filter((f: any) => f && resolveFixtureStadiumId(f) === st!.id);
+    const allAtStadium = (db.fixtures || []).filter((f: any) => f && resolveFixtureStadiumId(f) === st!.id && canViewFixture(req.me, f));
     const doneAtStadium = allAtStadium
       .filter((f: any) => f.status === "done")
       .sort((a: any, b: any) => realAt(b).getTime() - realAt(a).getTime());
@@ -41252,7 +41270,7 @@ function nationalPosLineGroup(pos: string): "gk" | "def" | "mid" | "fwd" {
   if (np === "ЛВ" || np === "ЦФ" || np === "ПВ") return "fwd";
   return "mid";
 }
-function enrichNationalBreak(brk, teamType: "main" | "u21" = "main") {
+function enrichNationalBreak(brk, teamType: "main" | "u21" = "main", viewerMe: any = null) {
   const tt = normalizeNationalTeamType(teamType);
   const enrichIds = (ids) => (ids || []).map((id) => {
     const p = player(id);
@@ -41292,6 +41310,7 @@ function enrichNationalBreak(brk, teamType: "main" | "u21" = "main") {
     : "/assets/aistudio/russia_russia-national-team.football-logos.cc_2a5e3ddc.svg";
   const matches = (brk.matches || []).map((m) => {
     const fxObj = fx(m.fixtureId || `ntfix_${tt}_${m.id}`);
+    if (fxObj && !canViewFixture(viewerMe, fxObj)) return null;
     return {
       ...m,
       fixtureId: fxObj?.id || m.fixtureId || null,
@@ -41308,7 +41327,7 @@ function enrichNationalBreak(brk, teamType: "main" | "u21" = "main") {
       russiaLogo: ntSelfLogo,
       opponentLogo: (fxObj ? teamLogo(m.home !== false ? fxObj.away : fxObj.home) : "") || getTeamLogo(m.opponent)
     };
-  });
+  }).filter(Boolean);
   const { playerProposals, opponentProposals } = getNationalProposals(brk);
   const calledExt = new Set(brk.extended || []);
   const calledFin = new Set(brk.final || []);
@@ -41365,8 +41384,8 @@ app.get("/api/national", (req, res) => {
   res.json({
     team: teamType,
     coach: isAdmin ? rawCoach : sanitizeCoachForPublic(rawCoach),
-    current: enrichNationalBreak(nt.current, teamType),
-    archive: (nt.archive || []).map((b) => enrichNationalBreak(b, teamType)),
+    current: enrichNationalBreak(nt.current, teamType, req.me),
+    archive: (nt.archive || []).map((b) => enrichNationalBreak(b, teamType, req.me)),
     breaks: nationalBreaks,
     adQuota: buildNationalAdSummary(db, actor.actorKey)
   });

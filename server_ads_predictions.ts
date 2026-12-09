@@ -7413,6 +7413,7 @@ export function registerAdsAndPredictionsRoutes(app: Express, ctx: AdServerConte
       .filter((f: any) => {
         if ((f.season || season) !== season) return false;
         if (f.comp !== 'rpl' && f.comp !== 'fnl' && f.comp !== 'cup' && f.comp !== 'supercup' && f.comp !== 'friendly_match') return false;
+        if (f.comp === 'friendly_match' && String(f.friendlyPrivacy || '').toLowerCase() === 'closed') return false;
         return !getFixtureBetLockInfo(f, now).locked;
       })
       .sort((a: any, b: any) => {
@@ -7604,6 +7605,9 @@ export function registerAdsAndPredictionsRoutes(app: Express, ctx: AdServerConte
 
       const f = (db.fixtures || []).find((x: any) => x.id === fixtureId);
       if (!f) return { ok: false as const, error: 'Один из матчей не найден.' };
+      if (f.comp === 'friendly_match' && String(f.friendlyPrivacy || '').toLowerCase() === 'closed') {
+        return { ok: false as const, error: 'Прогнозы на закрытый товарищеский матч недоступны.' };
+      }
       if (f.status !== 'scheduled') return { ok: false as const, error: `Приём ставок на матч «${ctx.tn(f.home)} — ${ctx.tn(f.away)}» уже закрыт.` };
       if (getFixtureBetLockInfo(f).locked) {
         return { ok: false as const, error: `Приём ставок на матч «${ctx.tn(f.home)} — ${ctx.tn(f.away)}» завершается за 2 минуты до начала.` };

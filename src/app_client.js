@@ -5256,7 +5256,7 @@ async function pgFixtures(app, comp = 'rpl', round) {
 /* ───── матч ───── */
 const EVI = { goal: '⚽', own_goal: '⚽', yellow: '🟨', red: '🟥', injury: '🚑', penalty: '🎯', pen_shootout_start: '🥅', pen_shootout_goal: '✅', pen_shootout_save: '🧤', pen_shootout_miss: '❌', var: '📺', ref_error: '🧑‍⚖️', halftime: '⏸', fulltime: '🏁', highlight: '🔥', incident: '❗', save: '🧤', post: '🥅', sub: '🔁', corner: '🚩', foul: '✋', shot: '💥', miss: '↗', tackle: '🛡', kickoff: '▶', offside: '🚫', freekick: '🎯', possession: '·', pass: '·', dribble: '·', duel: '·', commentator_intro: '🎙', tactical_note: '📋', stat_display: '📊', fact: '📖', crowd: '📣', lineup: '📃', walkout: '🚶', anthem: '🎶', coin_toss: '🪙', photo: '📸', warmup: '🏃', kickoff_buildup: '⏳', kit_issue: '👕', verbal_warning: '☝️', cooling_break: '💧' };
 const fmtEvT = x => { const t = x.min * 60 + (x.sec || 0), a = Math.abs(t); return (t < 0 ? '−' : '') + Math.floor(a / 60) + ':' + String(a % 60).padStart(2, '0'); };
-let M = null, evs = [], mtab = 'live', mStatsView = 'table', mStatsSelPid = null;
+let M = null, evs = [], mtab = 'live', mStatsView = 'table', mStatsSelPid = null, mShotSide = 'all', mShotOutcome = 'all', mShotSelId = null;
 
 async function pgMatch(app, id) {
   if (S.matchCleanup) { S.matchCleanup(); S.matchCleanup = null; }
@@ -5284,6 +5284,9 @@ async function pgMatch(app, id) {
   evs = (M.events || []).slice();
   mtab = 'live';
   mStatsSelPid = null;
+  mShotSide = 'all';
+  mShotOutcome = 'all';
+  mShotSelId = null;
   drawMatch(app, id);
 
   const evKey = ev => (ev && Number.isFinite(Number(ev.i))) ? `i:${Number(ev.i)}` : `${ev?.min}:${ev?.sec || 0}:${ev?.type}:${ev?.text || ''}`;
@@ -5719,7 +5722,7 @@ function paintMatch() {
         const isMotm = isMotmPid(p.id, p.n);
         return `<tr><td class="l">${isMotm ? '⭐ ' : ''}<b>${e(p.n)}</b> <span class="muted small">${p.side === 'home' ? e(M.fixture.homeName) : e(M.fixture.awayName)}</span></td><td><span class="tag" style="font-weight:700;${ratColorTag(ratNum)}"${rEntry?.reason ? ` title="${e(rEntry.reason)}"` : ''}>${rat}</span></td><td>${p.min === 0 && (p.yc > 0 || p.rc > 0 || p.benchCard) ? '<span class="muted">0 (скам.)</span>' : p.min}</td><td>${p.g}</td><td>${p.a}</td><td>${p.sh}</td><td>${p.xg}</td><td>${p.tk}</td><td>${p.sv}</td><td>${p.ff}/${p.fa}</td><td>${p.yc}</td><td>${p.rc}</td></tr>`;
       }).join('')}</tbody></table></div>`;
-    } else {
+    } else if (mStatsView === 'pitch') {
       const subOutMin = {};
       const subInMin = {};
       for (const ev of (evs || [])) {
@@ -5921,8 +5924,321 @@ function paintMatch() {
           ${renderBenchSide(awayD, 'away')}
         </div>
       </div>`;
+    } else if (mStatsView === 'shots') {
+      const shotMap = s.shotMap || { shots: [], goalkeepers: { home: [], away: [] }, zones: { home: {}, away: {} } };
+      const allShots = Array.isArray(shotMap.shots) ? shotMap.shots : [];
+      const hName = M.fixture.homeName || 'Хозяева';
+      const aName = M.fixture.awayName || 'Гости';
+      const hLogo = M.fixture.homeLogo || teamLogo(M.fixture.home);
+      const aLogo = M.fixture.awayLogo || teamLogo(M.fixture.away);
+
+      const teamFiltered = allShots.filter(sh => mShotSide === 'all' || sh.side === mShotSide);
+      const filteredShots = teamFiltered.filter(sh => mShotOutcome === 'all' || sh.outcome === mShotOutcome);
+      const cntSideHome = allShots.filter(sh => sh.side === 'home').length;
+      const cntSideAway = allShots.filter(sh => sh.side === 'away').length;
+      const cntGoal = teamFiltered.filter(sh => sh.outcome === 'goal').length;
+      const cntSave = teamFiltered.filter(sh => sh.outcome === 'save').length;
+      const cntPost = teamFiltered.filter(sh => sh.outcome === 'post').length;
+      const cntMiss = teamFiltered.filter(sh => sh.outcome === 'miss' || sh.outcome === 'blocked').length;
+
+      const selectedShot = filteredShots.find(sh => sh.id === mShotSelId) || allShots.find(sh => sh.id === mShotSelId) || null;
+
+      const outcomeMeta = (sh) => {
+        if (sh.outcome === 'goal') return { color: '#22c55e', stroke: '#fef08a', ico: '⚽', label: 'Гол', badgeBg: '#dcfce7', badgeFg: '#166534' };
+        if (sh.outcome === 'save') {
+          const hero = sh.saveDifficulty === 'heroic';
+          return {
+            color: hero ? '#0ea5e9' : '#38bdf8',
+            stroke: hero ? '#ffd700' : '#ffffff',
+            ico: hero ? '🔥🧤' : '🧤',
+            label: hero ? 'Топ-сейв' : (sh.saveDifficulty === 'hard' ? 'Сложный сейв' : 'Сейв'),
+            badgeBg: hero ? '#e0f2fe' : '#f0f9ff',
+            badgeFg: '#075985'
+          };
+        }
+        if (sh.outcome === 'post') return { color: '#f59e0b', stroke: '#ffffff', ico: '🥅', label: 'Каркас', badgeBg: '#fef3c7', badgeFg: '#92400e' };
+        if (sh.outcome === 'blocked') return { color: '#94a3b8', stroke: '#ffffff', ico: '🛡', label: 'Заблокирован', badgeBg: '#f1f5f9', badgeFg: '#475569' };
+        return { color: '#ef4444', stroke: '#ffffff', ico: '↗', label: 'Мимо', badgeBg: '#fee2e2', badgeFg: '#991b1b' };
+      };
+
+      const renderShapeMarker = (cx, cy, r, side, color, stroke, sw, isSelected, isDimmed) => {
+        const op = isDimmed ? 0.25 : 0.94;
+        const halo = isSelected ? `<circle cx="${cx}" cy="${cy}" r="${(r + 5).toFixed(1)}" fill="none" stroke="#ffd700" stroke-width="2.5" stroke-dasharray="3 2"/>` : '';
+        if (side === 'away') {
+          const pts = `${cx},${(cy - r).toFixed(1)} ${(cx + r).toFixed(1)},${cy} ${cx},${(cy + r).toFixed(1)} ${(cx - r).toFixed(1)},${cy}`;
+          return `${halo}<polygon points="${pts}" fill="${color}" fill-opacity="${op}" stroke="${stroke}" stroke-width="${sw}"/>`;
+        }
+        return `${halo}<circle cx="${cx}" cy="${cy}" r="${r.toFixed(1)}" fill="${color}" fill-opacity="${op}" stroke="${stroke}" stroke-width="${sw}"/>`;
+      };
+
+      // Pitch SVG (attacking half: Goal at top y=22, x=12..328)
+      const pitchMarkersSvg = filteredShots.map(sh => {
+        const px = +(12 + (Number(sh.pitchX || 50) / 100) * 316).toFixed(1);
+        const py = +(22 + (Number(sh.pitchY || 20) / 100) * 204).toFixed(1);
+        const r = Math.min(11.5, Math.max(5.2, 4.4 + Math.sqrt(Number(sh.xg || 0.1)) * 7.2));
+        const meta = outcomeMeta(sh);
+        const isSel = selectedShot && selectedShot.id === sh.id;
+        const isDim = selectedShot && selectedShot.id !== sh.id;
+        const gxAim = +(151.7 + ((Number(sh.goalX || 50) - 18) / 64) * 36.6).toFixed(1);
+        const ray = isSel ? `<line x1="${px}" y1="${py}" x2="${Math.max(138, Math.min(202, gxAim)).toFixed(1)}" y2="22" stroke="#ffd700" stroke-width="1.8" stroke-dasharray="4 3" opacity="0.9"/>` : '';
+        const titleTxt = `${sh.min}' ${sh.shooterName} (${sh.pitchZoneLabel}, xG ${sh.xg}) — ${meta.label}`;
+        return `<g class="m-shots-marker" data-shot-sel="${e(sh.id)}">
+          <title>${e(titleTxt)}</title>
+          ${ray}
+          ${renderShapeMarker(px, py, isSel ? r + 1.8 : r, sh.side, meta.color, isSel ? '#ffd700' : meta.stroke, isSel ? 2.4 : 1.5, isSel, isDim)}
+        </g>`;
+      }).join('');
+
+      // Goal Frame SVG (360 x 198; Left post=64.8, Right post=295.2, Crossbar=46.8, Line=159.9)
+      const goalMarkersSvg = filteredShots.filter(sh => sh.outcome !== 'blocked').map(sh => {
+        const gx = +(Number(sh.goalX ?? 50) * 3.6).toFixed(1);
+        const gy = +(Number(sh.goalY ?? 54) * 1.95).toFixed(1);
+        const meta = outcomeMeta(sh);
+        const isSel = selectedShot && selectedShot.id === sh.id;
+        const isDim = selectedShot && selectedShot.id !== sh.id;
+        const baseR = sh.outcome === 'save' ? (sh.saveDifficulty === 'heroic' ? 9.5 : 7.8) : (sh.outcome === 'goal' ? 8.2 : 6.4);
+        const r = isSel ? baseR + 2 : baseR;
+        const titleTxt = `${sh.min}' ${sh.shooterName} → ${sh.goalZoneLabel}${sh.outcome === 'save' ? ` (сейв: ${sh.gkName}, PSxG ${sh.psxg})` : ` (${meta.label})`}`;
+        const iconText = sh.outcome === 'save'
+          ? `<text x="${gx}" y="${(gy + 3.2).toFixed(1)}" text-anchor="middle" font-size="9.5" style="pointer-events:none;user-select:none">🧤</text>`
+          : (sh.outcome === 'goal'
+            ? `<text x="${gx}" y="${(gy + 3.2).toFixed(1)}" text-anchor="middle" font-size="9" font-weight="800" fill="#052e16" style="pointer-events:none;user-select:none">⚽</text>`
+            : '');
+        return `<g class="m-shots-marker" data-shot-sel="${e(sh.id)}">
+          <title>${e(titleTxt)}</title>
+          ${renderShapeMarker(gx, gy, r, sh.side, meta.color, isSel ? '#ffd700' : meta.stroke, isSel ? 2.6 : 1.6, isSel, isDim)}
+          ${iconText}
+        </g>`;
+      }).join('');
+
+      // Pitch Zone Counts for active team filter
+      const zCnt = { sixYard: 0, box: 0, outside: 0, setPiece: 0 };
+      const zGoals = { sixYard: 0, box: 0, outside: 0, setPiece: 0 };
+      for (const sh of filteredShots) {
+        const k = (sh.isPenalty || sh.isFreekick) ? 'setPiece' : (sh.pitchZone === 'six_yard' ? 'sixYard' : (String(sh.pitchZone || '').startsWith('outside') ? 'outside' : 'box'));
+        zCnt[k]++;
+        if (sh.outcome === 'goal') zGoals[k]++;
+      }
+
+      // GK Impact Cards
+      const renderGkSideCard = (side) => {
+        const gkList = Array.isArray(shotMap.goalkeepers?.[side]) ? shotMap.goalkeepers[side] : [];
+        const tName = side === 'home' ? hName : aName;
+        const tLogo = side === 'home' ? hLogo : aLogo;
+        const attOpponent = side === 'home' ? 'away' : 'home';
+        if (!gkList.length) {
+          return `<div class="m-shots-gk-card">
+            <div class="row" style="gap:8px">${tLogo ? `<img class="t-logo" src="${tLogo}" alt=""/>` : ''}<b>${e(tName)} · Вратарь</b></div>
+            <div class="muted small">Ударов в створ ворот не было.</div>
+          </div>`;
+        }
+        return gkList.map(gk => {
+          const gp = Number(gk.goalsPrevented || 0);
+          const gpColor = gp > 0.15 ? '#15803d' : (gp < -0.25 ? '#b91c1c' : 'var(--ink)');
+          const gpSign = gp > 0 ? '+' : '';
+          const gpLabel = gp >= 0.6 ? 'Вытащил команду' : (gp > 0.15 ? 'Надёжно в рамке' : (gp < -0.4 ? 'Ниже ожидаемого' : 'По ожиданию'));
+          return `<div class="m-shots-gk-card">
+            <div class="row sp" style="gap:8px;flex-wrap:wrap">
+              <div class="row" style="gap:8px;min-width:0">
+                ${tLogo ? `<img class="t-logo" src="${tLogo}" alt=""/>` : ''}
+                <div>
+                  <div style="font-weight:800;font-size:14px">🧤 ${e(gk.name)}</div>
+                  <div class="small muted">${e(tName)} · ${e(gpLabel)}</div>
+                </div>
+              </div>
+              <button type="button" class="btn alt sm" data-shot-focus-side="${attOpponent}" title="Показать все удары по воротам этого вратаря">🎯 По его воротам</button>
+            </div>
+            <div class="m-shots-gk-metrics">
+              <div class="m-shots-gk-m"><b>${gk.saves}/${gk.shotsFaced}</b><span>Сейвы (${gk.savePct}%)</span></div>
+              <div class="m-shots-gk-m"><b style="color:${gpColor}">${gpSign}${gp.toFixed(2)}</b><span>Спасено голов</span></div>
+              <div class="m-shots-gk-m"><b>${Number(gk.psxgFaced || 0).toFixed(2)}</b><span>xG в створ</span></div>
+              <div class="m-shots-gk-m"><b>${gk.goalsConceded}</b><span>Пропущено</span></div>
+            </div>
+            <div class="row" style="gap:6px;flex-wrap:wrap;font-size:11.5px">
+              <span class="tag" style="background:#e0f2fe;border-color:#7dd3fc;color:#075985">🔥 Топ-сейвы: <b>${gk.heroSaves || 0}</b></span>
+              <span class="tag">🧤 Сложные: <b>${gk.hardSaves || 0}</b></span>
+              <span class="tag">✓ Штатные: <b>${gk.routineSaves || 0}</b></span>
+              ${gk.zoneSaves?.corners ? `<span class="tag">Из углов: <b>${gk.zoneSaves.corners}</b></span>` : ''}
+              ${gk.zoneSaves?.top ? `<span class="tag">Из верхних зон: <b>${gk.zoneSaves.top}</b></span>` : ''}
+            </div>
+          </div>`;
+        }).join('');
+      };
+
+      const selDetailBlock = selectedShot ? (() => {
+        const sm = outcomeMeta(selectedShot);
+        const attName = selectedShot.side === 'home' ? hName : aName;
+        return `<div class="m-shots-detail">
+          <div class="row sp" style="gap:8px;flex-wrap:wrap;margin-bottom:6px">
+            <div class="row" style="gap:8px;flex-wrap:wrap">
+              <span class="tag" style="font-weight:800;font-variant-numeric:tabular-nums">${selectedShot.min}'</span>
+              <span class="tag" style="background:${sm.badgeBg};color:${sm.badgeFg};font-weight:800">${sm.ico} ${e(sm.label)}</span>
+              <b>${e(selectedShot.shooterName)}</b>
+              <span class="muted small">(${e(attName)})</span>
+              ${selectedShot.outcome === 'save' ? `<span class="small">→ 🧤 <b>${e(selectedShot.gkName)}</b></span>` : ''}
+            </div>
+            <button type="button" class="btn alt sm" id="mshot_close_det">✕</button>
+          </div>
+          <div class="row" style="gap:6px;flex-wrap:wrap;margin-bottom:6px;font-size:12px">
+            <span class="tag">📍 Откуда: <b>${e(selectedShot.pitchZoneLabel)}</b></span>
+            <span class="tag">🥅 Куда: <b>${e(selectedShot.goalZoneLabel)}</b></span>
+            <span class="tag">xG: <b>${selectedShot.xg}</b></span>
+            ${selectedShot.onTarget ? `<span class="tag">xG в створ (PSxG): <b>${selectedShot.psxg}</b></span>` : ''}
+          </div>
+          ${(selectedShot.shotText || selectedShot.text) ? `<div class="small" style="color:var(--ink);line-height:1.45">${selectedShot.shotText && selectedShot.text && selectedShot.shotText !== selectedShot.text ? `${e(selectedShot.shotText)} ${e(selectedShot.text)}` : e(selectedShot.text || selectedShot.shotText)}</div>` : ''}
+        </div>`;
+      })() : `<div class="muted small" style="padding:2px 4px">Нажмите на любую точку на поле, в створе ворот или в списке ниже — обе карты подсветят эпизод и покажут детали удара и сейва.</div>`;
+
+      playerSectionHtml = allShots.length ? `<div class="m-shots-wrap">
+        <div class="m-shots-filters">
+          <div class="m-shots-fgroup">
+            <span class="small muted" style="font-weight:700;margin-right:2px">Кто бьёт:</span>
+            <button type="button" class="m-shots-fbtn ${mShotSide === 'all' ? 'on' : ''}" data-shot-side="all">Все (${allShots.length})</button>
+            <button type="button" class="m-shots-fbtn ${mShotSide === 'home' ? 'on' : ''}" data-shot-side="home">○ ${e(hName)} (${cntSideHome})</button>
+            <button type="button" class="m-shots-fbtn ${mShotSide === 'away' ? 'on' : ''}" data-shot-side="away">◇ ${e(aName)} (${cntSideAway})</button>
+          </div>
+          <div class="m-shots-fgroup">
+            <button type="button" class="m-shots-fbtn ${mShotOutcome === 'all' ? 'on' : ''}" data-shot-out="all">Все (${teamFiltered.length})</button>
+            <button type="button" class="m-shots-fbtn ${mShotOutcome === 'goal' ? 'on' : ''}" data-shot-out="goal">⚽ Голы (${cntGoal})</button>
+            <button type="button" class="m-shots-fbtn ${mShotOutcome === 'save' ? 'on' : ''}" data-shot-out="save">🧤 Сейвы (${cntSave})</button>
+            <button type="button" class="m-shots-fbtn ${mShotOutcome === 'post' ? 'on' : ''}" data-shot-out="post">🥅 Каркас (${cntPost})</button>
+            <button type="button" class="m-shots-fbtn ${mShotOutcome === 'miss' ? 'on' : ''}" data-shot-out="miss">↗ Мимо (${cntMiss})</button>
+          </div>
+        </div>
+
+        <div class="m-shots-boards">
+          <div class="m-shots-card">
+            <div class="m-shots-card-hdr">
+              <b>📍 Откуда били</b>
+              <span class="small muted">Размер точки = xG момента</span>
+            </div>
+            <div class="m-shots-svg-box">
+              <svg viewBox="0 0 340 240" aria-label="Карта ударов по воротам">
+                <defs>
+                  <pattern id="pitchStripes" width="340" height="36" patternUnits="userSpaceOnUse">
+                    <rect width="340" height="18" fill="#1e7340"/>
+                    <rect y="18" width="340" height="18" fill="#196336"/>
+                  </pattern>
+                </defs>
+                <rect width="340" height="240" fill="url(#pitchStripes)"/>
+                <!-- Goal net projection at top -->
+                <rect x="151.7" y="13" width="36.6" height="9" fill="rgba(255,255,255,0.12)" stroke="rgba(255,255,255,0.85)" stroke-width="1.6"/>
+                <!-- Outer touchlines & goal line -->
+                <rect x="12" y="22" width="316" height="210" fill="none" stroke="rgba(255,255,255,0.68)" stroke-width="1.6"/>
+                <!-- 18-yard penalty area -->
+                <rect x="76.3" y="22" width="187.4" height="66" fill="none" stroke="rgba(255,255,255,0.68)" stroke-width="1.5"/>
+                <!-- 6-yard goal area -->
+                <rect x="127.5" y="22" width="85" height="22" fill="none" stroke="rgba(255,255,255,0.68)" stroke-width="1.4"/>
+                <!-- Penalty spot & arc -->
+                <circle cx="170" cy="66.1" r="2.2" fill="rgba(255,255,255,0.85)"/>
+                <path d="M 140.5 88 A 36 36 0 0 0 199.5 88" fill="none" stroke="rgba(255,255,255,0.68)" stroke-width="1.4"/>
+                <!-- Corner arcs -->
+                <path d="M 12 29 A 7 7 0 0 0 19 22" fill="none" stroke="rgba(255,255,255,0.6)" stroke-width="1.2"/>
+                <path d="M 321 22 A 7 7 0 0 0 328 29" fill="none" stroke="rgba(255,255,255,0.6)" stroke-width="1.2"/>
+                <!-- Halfway center circle arc at bottom -->
+                <path d="M 134 232 A 36 36 0 0 1 206 232" fill="none" stroke="rgba(255,255,255,0.5)" stroke-width="1.4"/>
+                ${pitchMarkersSvg}
+              </svg>
+            </div>
+            <div class="m-shots-zones">
+              <div class="m-shots-zcell"><b>${zCnt.sixYard}</b><span>Вратарская (${zGoals.sixYard} г.)</span></div>
+              <div class="m-shots-zcell"><b>${zCnt.box}</b><span>Штрафная (${zGoals.box} г.)</span></div>
+              <div class="m-shots-zcell"><b>${zCnt.outside}</b><span>Издали (${zGoals.outside} г.)</span></div>
+              <div class="m-shots-zcell"><b>${zCnt.setPiece}</b><span>Стандарты (${zGoals.setPiece} г.)</span></div>
+            </div>
+          </div>
+
+          <div class="m-shots-card">
+            <div class="m-shots-card-hdr">
+              <b>🥅 Куда били и где сейвили</b>
+              <span class="small muted">Створ 7.32 × 2.44 м</span>
+            </div>
+            <div class="m-shots-svg-box" style="background:#0f172a">
+              <svg viewBox="0 0 360 198" aria-label="Карта створа ворот и сейвов вратарей">
+                <defs>
+                  <linearGradient id="goalSkyGrad" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stop-color="#0f172a"/>
+                    <stop offset="100%" stop-color="#1e293b"/>
+                  </linearGradient>
+                  <pattern id="goalNetMesh" width="12" height="12" patternUnits="userSpaceOnUse">
+                    <path d="M 12 0 L 0 0 0 12" fill="none" stroke="rgba(255,255,255,0.13)" stroke-width="0.9"/>
+                  </pattern>
+                </defs>
+                <rect width="360" height="160" fill="url(#goalSkyGrad)"/>
+                <!-- Grass below goal line -->
+                <rect y="160" width="360" height="38" fill="#166534"/>
+                <line x1="0" y1="160" x2="360" y2="160" stroke="rgba(255,255,255,0.65)" stroke-width="2"/>
+                <!-- Outer miss guide text -->
+                <text x="180" y="21" text-anchor="middle" font-size="9.5" fill="rgba(255,255,255,0.38)" font-weight="700">ВЫШЕ ВОРОТ</text>
+                <text x="31" y="106" text-anchor="middle" font-size="8.5" fill="rgba(255,255,255,0.32)" font-weight="700">МИМО</text>
+                <text x="329" y="106" text-anchor="middle" font-size="8.5" fill="rgba(255,255,255,0.32)" font-weight="700">МИМО</text>
+                <!-- Goal net interior (X=64.8..295.2, Y=46.8..159.9) -->
+                <rect x="64.8" y="46.8" width="230.4" height="113.1" fill="url(#goalNetMesh)"/>
+                <!-- 3x3 internal zone guides -->
+                <line x1="141.6" y1="46.8" x2="141.6" y2="159.9" stroke="rgba(255,255,255,0.16)" stroke-dasharray="3 3" stroke-width="1"/>
+                <line x1="218.4" y1="46.8" x2="218.4" y2="159.9" stroke="rgba(255,255,255,0.16)" stroke-dasharray="3 3" stroke-width="1"/>
+                <line x1="64.8" y1="84.5" x2="295.2" y2="84.5" stroke="rgba(255,255,255,0.16)" stroke-dasharray="3 3" stroke-width="1"/>
+                <line x1="64.8" y1="122.2" x2="295.2" y2="122.2" stroke="rgba(255,255,255,0.16)" stroke-dasharray="3 3" stroke-width="1"/>
+                <!-- Subtle goalkeeper silhouette in goal center -->
+                <g opacity="0.16" fill="#cbd5e1">
+                  <circle cx="180" cy="108" r="8"/>
+                  <path d="M 164 120 Q 180 115 196 120 L 204 134 L 195 137 L 190 129 L 190 158 L 182 158 L 180 142 L 178 158 L 170 158 L 170 129 L 165 137 L 156 134 Z"/>
+                </g>
+                <!-- Crisp white frame: left post, crossbar, right post -->
+                <path d="M 64.8 160 L 64.8 46.8 L 295.2 46.8 L 295.2 160" fill="none" stroke="#f8fafc" stroke-width="5.5" stroke-linejoin="round" stroke-linecap="round"/>
+                ${goalMarkersSvg}
+              </svg>
+            </div>
+            <div class="m-shots-legend">
+              <span class="m-shots-leg-item"><span class="m-shots-leg-dot" style="background:#22c55e;border-color:#fef08a"></span>Гол</span>
+              <span class="m-shots-leg-item"><span class="m-shots-leg-dot" style="background:#0ea5e9;border-color:#ffd700"></span>Топ-сейв</span>
+              <span class="m-shots-leg-item"><span class="m-shots-leg-dot" style="background:#38bdf8"></span>Сейв</span>
+              <span class="m-shots-leg-item"><span class="m-shots-leg-dot" style="background:#f59e0b"></span>Каркас</span>
+              <span class="m-shots-leg-item"><span class="m-shots-leg-dot" style="background:#ef4444"></span>Мимо</span>
+              <span class="m-shots-leg-item" style="margin-left:auto">○ ${e(hName)} · ◇ ${e(aName)}</span>
+            </div>
+          </div>
+        </div>
+
+        ${selDetailBlock}
+
+        <div>
+          <h4 style="margin:0 0 8px">🧤 Нагрузка и спасения вратарей</h4>
+          <div class="m-shots-gk-grid">
+            ${renderGkSideCard('home')}
+            ${renderGkSideCard('away')}
+          </div>
+        </div>
+
+        <div class="panel" style="padding:12px 14px">
+          <div class="row sp" style="margin-bottom:8px;flex-wrap:wrap;gap:6px">
+            <b>Все удары и сейвы по фильтру (${filteredShots.length})</b>
+            <span class="small muted">Нажмите строку для подсветки на картах</span>
+          </div>
+          ${filteredShots.length ? `<div class="m-shots-feed">
+            ${filteredShots.map(sh => {
+              const sm = outcomeMeta(sh);
+              const tName = sh.side === 'home' ? hName : aName;
+              const isSel = selectedShot && selectedShot.id === sh.id;
+              return `<div class="m-shots-row ${isSel ? 'sel' : ''}" data-shot-sel="${e(sh.id)}">
+                <div style="display:flex;align-items:center;gap:8px;min-width:0;flex-wrap:wrap">
+                  <b style="font-variant-numeric:tabular-nums;min-width:26px">${sh.min}'</b>
+                  <span class="tag" style="background:${sm.badgeBg};color:${sm.badgeFg};font-weight:700">${sm.ico} ${e(sm.label)}</span>
+                  <b>${e(sh.shooterName)}</b>
+                  <span class="muted small">${e(tName)} · ${e(sh.pitchZoneLabel)} → ${e(sh.goalZoneLabel)}</span>
+                </div>
+                <div style="display:flex;align-items:center;gap:6px;flex-shrink:0">
+                  ${sh.outcome === 'save' ? `<span class="small muted">🧤 ${e(sh.gkName)}</span>` : ''}
+                  <span class="tag" style="font-variant-numeric:tabular-nums">xG ${sh.xg}</span>
+                </div>
+              </div>`;
+            }).join('')}
+          </div>` : '<div class="muted small">Нет ударов, подходящих под выбранный фильтр.</div>'}
+        </div>
+      </div>` : `<div class="panel empty">Нет событий ударов и сейвов для построения карты.</div>`;
     }
 
+    const totalShotCount = Array.isArray(s.shotMap?.shots) ? s.shotMap.shots.length : 0;
     b.innerHTML = `<div class="panel">
       ${bar('Владение, %', s.poss[0], s.poss[1])}
       ${bar('Удары', H.sh, A.sh)}
@@ -5948,6 +6264,7 @@ function paintMatch() {
       <div class="m-stats-switch">
         <button type="button" class="${mStatsView === 'table' ? 'on' : ''}" data-mstats-view="table">📋 Таблица</button>
         <button type="button" class="${mStatsView === 'pitch' ? 'on' : ''}" data-mstats-view="pitch">🏟️ На поле</button>
+        <button type="button" class="${mStatsView === 'shots' ? 'on' : ''}" data-mstats-view="shots">🎯 Удары и сейвы${totalShotCount ? ` (${totalShotCount})` : ''}</button>
       </div>
     </div>
     ${playerSectionHtml}`;
@@ -5965,6 +6282,37 @@ function paintMatch() {
         paintMatch();
       };
     });
+    b.querySelectorAll('[data-shot-side]').forEach(btn => {
+      btn.onclick = () => {
+        mShotSide = btn.dataset.shotSide;
+        mShotSelId = null;
+        paintMatch();
+      };
+    });
+    b.querySelectorAll('[data-shot-out]').forEach(btn => {
+      btn.onclick = () => {
+        mShotOutcome = btn.dataset.shotOut;
+        mShotSelId = null;
+        paintMatch();
+      };
+    });
+    b.querySelectorAll('[data-shot-focus-side]').forEach(btn => {
+      btn.onclick = () => {
+        mShotSide = btn.dataset.shotFocusSide;
+        mShotOutcome = 'all';
+        mShotSelId = null;
+        paintMatch();
+      };
+    });
+    b.querySelectorAll('[data-shot-sel]').forEach(node => {
+      node.onclick = () => {
+        const sid = node.dataset.shotSel;
+        mShotSelId = (mShotSelId === sid) ? null : sid;
+        paintMatch();
+      };
+    });
+    const closeShotDet = b.querySelector('#mshot_close_det');
+    if (closeShotDet) closeShotDet.onclick = () => { mShotSelId = null; paintMatch(); };
     const closeDet = b.querySelector('#mstats_close_det');
     if (closeDet) closeDet.onclick = () => { mStatsSelPid = null; paintMatch(); };
   } else if (mtab === 'interview') {

@@ -9875,7 +9875,9 @@ try {
       "person": "(опц., только для тренера/штаба при yellow|red|verbal_warning) Точное Имя Фамилия из раздела 5; при этом players: []",
       "role": "(опц., только с person) head | staff",
       "text": "Живой репортаж на русском языке в едином стиле комментатора (1–3 предложения с деталями эпизода, без ботовских клише)",
-      "xg": число 0.01..0.95 (для shot/penalty)
+      "xg": число 0.01..0.95 (для shot/penalty),
+      "shot_zone": "(опц. для shot/goal/save/miss/post) six_yard | box_center | box_left | box_right | outside_center | outside_left | outside_right | penalty | freekick",
+      "goal_target": "(опц. для goal/save/miss/post) top_left | top_center | top_right | mid_left | mid_center | mid_right | low_left | low_center | low_right | post_left | post_right | crossbar | wide_left | wide_right | over"
     }
   ],
   "state_at_end": {
@@ -19966,6 +19968,16 @@ function normalizeEvents(raw, a, b, ctx, prev, minEv = 3, opts?: { strictLegionS
     }
     if (disallowedGoal) ev.disallowedGoal = true;
     if (type === "shot" || type === "penalty") ev.xg = clamp(+e.xg || (type === "penalty" ? 0.76 : 0.08), 0.01, 0.95);
+    if (type === "shot" || type === "penalty" || type === "goal" || type === "save" || type === "miss" || type === "post" || type === "freekick") {
+      const sz = String(e.shot_zone ?? e.shotZone ?? "").trim().toLowerCase();
+      if (["six_yard", "box_center", "box_left", "box_right", "outside_center", "outside_left", "outside_right", "penalty", "freekick"].includes(sz)) {
+        ev.shot_zone = sz;
+      }
+      const gt = String(e.goal_target ?? e.goalTarget ?? "").trim().toLowerCase();
+      if (["top_left", "top_center", "top_right", "mid_left", "mid_center", "mid_right", "low_left", "low_center", "low_right", "post_left", "post_right", "crossbar", "wide_left", "wide_right", "over"].includes(gt)) {
+        ev.goal_target = gt;
+      }
+    }
     if (type === "injury") ev.out_days = outDays;
     if (type === "red") {
       const bm = Math.round(+e.ban_matches);
@@ -21987,6 +21999,609 @@ function applyMatchEnergyToStats(st, m, f) {
     ps.energySource = "events";
   }
 }
+function shotMapHash(seed: string): number {
+  let h = 2166136261;
+  for (let i = 0; i < seed.length; i++) {
+    h ^= seed.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return (h >>> 0) / 4294967295;
+}
+function inferShotSpatialData(params: {
+  shotEv: any;
+  outcomeEv: any;
+  outcome: "goal" | "save" | "post" | "miss" | "blocked";
+  idx: number;
+  min: number;
+  sec: number;
+  attSide: "home" | "away";
+  xg: number;
+  isPenalty: boolean;
+  isFreekick: boolean;
+}) {
+  const { shotEv, outcomeEv, outcome, idx, min, sec, attSide, xg, isPenalty, isFreekick } = params;
+  const sTxt = String(shotEv?.text || "").trim();
+  const oTxt = String(outcomeEv?.text || "").trim();
+  const combined = `${sTxt} ${oTxt}`.toLowerCase();
+  const h1 = shotMapHash(`${idx}:${min}:${sec}:${attSide}:p1:${combined.slice(0, 48)}`);
+  const h2 = shotMapHash(`${idx}:${min}:${sec}:${attSide}:p2:${outcome}`);
+  const h3 = shotMapHash(`${idx}:${min}:${sec}:${attSide}:g1:${oTxt.slice(0, 48)}`);
+  const h4 = shotMapHash(`${idx}:${min}:${sec}:${attSide}:g2:${sTxt.slice(0, 48)}`);
+
+  const rawShotZone = String(outcomeEv?.shot_zone || shotEv?.shot_zone || "").trim().toLowerCase();
+  const rawGoalTarget = String(outcomeEv?.goal_target || shotEv?.goal_target || "").trim().toLowerCase();
+
+  let pitchZone = rawShotZone;
+  let pitchZoneLabel = "Штрафная";
+  let pitchX = 50;
+  let pitchY = 20;
+
+  const hasLeft = /слева|левого\s+фланга|левый\s+край|левом\s+фланге|левый\s+полуфланг|с\s+левой\s+стороны|левого\s+угла/i.test(combined);
+  const hasRight = /справа|правого\s+фланга|правый\s+край|правом\s+фланге|правый\s+полуфланг|с\s+правой\s+стороны|правого\s+угла/i.test(combined);
+  const sideHint: "left" | "right" | "center" = hasLeft && !hasRight ? "left" : hasRight && !hasLeft ? "right" : "center";
+
+  const isTextPenalty = isPenalty || /пенальт|11-?метров|одиннадцатиметров|с\s+точки\b/i.test(combined);
+  const isTextFreekick = !isTextPenalty && (isFreekick || /со\s+штрафн|прямым\s+ударом\s+со\s+штрафн|стандарта\s+пробил|стенк/i.test(combined));
+  const isSixYard = /вратарск|в\s+упор|с\s+пары\s+метров|с\s+метра|с\s+двух\s+метров|на\s+линии\s+вратарской|пустые\s+ворота|замкнул\s+прострел|добиван/i.test(combined) || (!isTextPenalty && xg >= 0.45);
+  const isOutside = /из-?за\s+штрафн|из-?за\s+пределов\s+штрафн|издали|дальн(?:им|ий)|с\s+дистанции|с\s+2[2-9]\s*м|с\s+3[0-5]\s*м|из-?за\s+дуги|из-?за\s+линии\s+штрафн/i.test(combined) || (!isTextPenalty && !isSixYard && xg <= 0.065 && !/в\s+штрафн|головой/i.test(combined));
+  const isSharpAngle = /острого\s+угла|с\s+угла\s+вратарской|лицевой\s+линии/i.test(combined);
+  const isBoxEdge = /линии\s+штрафной|с\s+дуги\s+штрафной|полукруга|радиуса\s+штрафной/i.test(combined);
+  const isHeader = /головой|со\s+второго\s+этажа|навес/i.test(combined);
+
+  if (!pitchZone) {
+    if (isTextPenalty) pitchZone = "penalty";
+    else if (isTextFreekick) pitchZone = "freekick";
+    else if (isSixYard) pitchZone = "six_yard";
+    else if (isOutside) pitchZone = sideHint === "left" ? "outside_left" : sideHint === "right" ? "outside_right" : "outside_center";
+    else if (sideHint === "left") pitchZone = "box_left";
+    else if (sideHint === "right") pitchZone = "box_right";
+    else pitchZone = "box_center";
+  }
+
+  switch (pitchZone) {
+    case "penalty":
+      pitchX = +(49.4 + h1 * 1.2).toFixed(1);
+      pitchY = 21.0;
+      pitchZoneLabel = "Пенальти (11 м)";
+      break;
+    case "freekick":
+      pitchX = +(sideHint === "left" ? 24 + h1 * 14 : sideHint === "right" ? 62 + h1 * 14 : 37 + h1 * 26).toFixed(1);
+      pitchY = +(35 + h2 * 16).toFixed(1);
+      pitchZoneLabel = "Штрафной удар";
+      break;
+    case "six_yard":
+      pitchX = +(sideHint === "left" ? 37 + h1 * 6 : sideHint === "right" ? 57 + h1 * 6 : 41 + h1 * 18).toFixed(1);
+      pitchY = +(4.2 + h2 * 5.8).toFixed(1);
+      pitchZoneLabel = "Вратарская";
+      break;
+    case "outside_left":
+      pitchX = +(19 + h1 * 17).toFixed(1);
+      pitchY = +(34 + h2 * 20).toFixed(1);
+      pitchZoneLabel = "Дальний удар (левый полуфланг)";
+      break;
+    case "outside_right":
+      pitchX = +(64 + h1 * 17).toFixed(1);
+      pitchY = +(34 + h2 * 20).toFixed(1);
+      pitchZoneLabel = "Дальний удар (правый полуфланг)";
+      break;
+    case "outside_center":
+      pitchX = +(36 + h1 * 28).toFixed(1);
+      pitchY = +(34 + h2 * 21).toFixed(1);
+      pitchZoneLabel = "Дальний удар (центр)";
+      break;
+    case "box_left":
+      if (isSharpAngle) {
+        pitchX = +(22 + h1 * 9).toFixed(1);
+        pitchY = +(8 + h2 * 10).toFixed(1);
+        pitchZoneLabel = "Острый угол слева";
+      } else {
+        pitchX = +(24 + h1 * 14).toFixed(1);
+        pitchY = +(12 + h2 * 15).toFixed(1);
+        pitchZoneLabel = "Штрафная (левый край)";
+      }
+      break;
+    case "box_right":
+      if (isSharpAngle) {
+        pitchX = +(69 + h1 * 9).toFixed(1);
+        pitchY = +(8 + h2 * 10).toFixed(1);
+        pitchZoneLabel = "Острый угол справа";
+      } else {
+        pitchX = +(62 + h1 * 14).toFixed(1);
+        pitchY = +(12 + h2 * 15).toFixed(1);
+        pitchZoneLabel = "Штрафная (правый край)";
+      }
+      break;
+    default:
+      if (isBoxEdge) {
+        pitchX = +(sideHint === "left" ? 34 + h1 * 8 : sideHint === "right" ? 58 + h1 * 8 : 39 + h1 * 22).toFixed(1);
+        pitchY = +(27.5 + h2 * 4.5).toFixed(1);
+        pitchZoneLabel = "Линия штрафной";
+      } else if (isSharpAngle) {
+        const goLeft = sideHint === "left" || (sideHint === "center" && h1 < 0.5);
+        pitchX = +(goLeft ? 23 + h1 * 8 : 69 + h1 * 8).toFixed(1);
+        pitchY = +(8 + h2 * 10).toFixed(1);
+        pitchZoneLabel = goLeft ? "Острый угол слева" : "Острый угол справа";
+      } else {
+        pitchX = +(37 + h1 * 26).toFixed(1);
+        pitchY = +(isHeader ? 9.5 + h2 * 9.5 : 12 + h2 * 15).toFixed(1);
+        pitchZoneLabel = isHeader ? "Штрафная (головой)" : "Центр штрафной";
+      }
+      break;
+  }
+
+  // Goal frame coordinate space (0..100 x 0..100):
+  // Left post X=18, Right post X=82, Crossbar Y=24, Goal line Y=82
+  let goalTarget = rawGoalTarget;
+  let goalX = 50;
+  let goalY = 54;
+  let goalZoneLabel = "По центру";
+
+  const txtLeft = /влев|лев(?:ый|ую|ой|ом)\s+(?:угол|девят|нижн|штанг|от\s+ворот)|мимо\s+левой/i.test(combined);
+  const txtRight = /вправ|прав(?:ый|ую|ой|ом)\s+(?:угол|девят|нижн|штанг|от\s+ворот)|мимо\s+правой/i.test(combined);
+  const txtNear = /ближн(?:ий|юю|ем)\s+(?:угол|девят|штанг)/i.test(combined);
+  const txtFar = /дальн(?:ий|юю|ем)\s+(?:угол|девят|штанг)/i.test(combined);
+  const txtTop = /девятк|верхн(?:ий|юю|ем)|под\s+перекладин|под\s+самую\s+планк|верхом/i.test(combined);
+  const txtLow = /нижн(?:ий|юю|ем)|низом|шест[её]рк|в\s+притир|под\s+штанг|у\s+земли|по\s+газону/i.test(combined);
+  const txtCenter = /по\s+центру|прямо\s+в\s+(?:вратар|кипер|руки|корпус|грудь)|во\s+вратаря/i.test(combined);
+  const isHeroicSaveText = /м[её]ртв|невероятн|сумасшедш|фантаст|кончиками\s+пальц|вытянул|из\s+девят|под\s+перекладин|в\s+красивом\s+прыж|в\s+отчаянном\s+броск|блестящ/i.test(combined);
+  const isRoutineSaveText = /уверенно\s+забрал|спокойно\s+поймал|в\s+руки|накрыл\s+мяч|прямо\s+во\s+вратаря|по\s+центру/i.test(combined);
+
+  let tgtSide: "left" | "right" | "center" = "center";
+  if (txtLeft && !txtRight) tgtSide = "left";
+  else if (txtRight && !txtLeft) tgtSide = "right";
+  else if (txtNear) tgtSide = pitchX < 46 ? "left" : pitchX > 54 ? "right" : (h3 < 0.5 ? "left" : "right");
+  else if (txtFar) tgtSide = pitchX < 46 ? "right" : pitchX > 54 ? "left" : (h3 < 0.5 ? "right" : "left");
+
+  if (outcome === "blocked") {
+    goalX = +(36 + h3 * 28).toFixed(1);
+    goalY = +(58 + h4 * 18).toFixed(1);
+    goalZoneLabel = "Заблокирован до створа";
+  } else if (outcome === "miss") {
+    const isOver = rawGoalTarget === "over" || /выше\s+(?:ворот|перекладин)|над\s+перекладин|на\s+трибун|свечой|перебросил\s+ворота/i.test(combined);
+    if (rawGoalTarget === "wide_left" || (!isOver && txtLeft)) {
+      goalTarget = "wide_left";
+      goalX = +(6 + h3 * 8.5).toFixed(1);
+      goalY = +(24 + h4 * 52).toFixed(1);
+      goalZoneLabel = "Мимо (влево)";
+    } else if (rawGoalTarget === "wide_right" || (!isOver && txtRight)) {
+      goalTarget = "wide_right";
+      goalX = +(85.5 + h3 * 8.5).toFixed(1);
+      goalY = +(24 + h4 * 52).toFixed(1);
+      goalZoneLabel = "Мимо (вправо)";
+    } else if (isOver || h3 < 0.44) {
+      goalTarget = "over";
+      goalX = +(22 + h4 * 56).toFixed(1);
+      goalY = +(6 + h3 * 13).toFixed(1);
+      goalZoneLabel = "Выше ворот";
+    } else if (h3 < 0.72) {
+      goalTarget = "wide_left";
+      goalX = +(7 + h4 * 7.5).toFixed(1);
+      goalY = +(25 + h3 * 50).toFixed(1);
+      goalZoneLabel = "Мимо (влево)";
+    } else {
+      goalTarget = "wide_right";
+      goalX = +(85.5 + h4 * 7.5).toFixed(1);
+      goalY = +(25 + h3 * 50).toFixed(1);
+      goalZoneLabel = "Мимо (вправо)";
+    }
+  } else if (outcome === "post") {
+    const isCross = rawGoalTarget === "crossbar" || /перекладин|верхнюю\s+планк/i.test(combined);
+    const isCornerFrame = /крестовин/i.test(combined);
+    if (isCornerFrame) {
+      const leftCorner = tgtSide === "left" || (tgtSide === "center" && h3 < 0.5);
+      goalTarget = leftCorner ? "post_left" : "post_right";
+      goalX = leftCorner ? 18.5 : 81.5;
+      goalY = 24.5;
+      goalZoneLabel = leftCorner ? "Левая крестовина" : "Правая крестовина";
+    } else if (isCross) {
+      goalTarget = "crossbar";
+      goalX = +(25 + h3 * 50).toFixed(1);
+      goalY = 24.0;
+      goalZoneLabel = "Перекладина";
+    } else if (rawGoalTarget === "post_left" || tgtSide === "left" || (tgtSide === "center" && rawGoalTarget !== "post_right" && h3 < 0.5)) {
+      goalTarget = "post_left";
+      goalX = 18.0;
+      goalY = +(29 + h4 * 46).toFixed(1);
+      goalZoneLabel = "Левая штанга";
+    } else {
+      goalTarget = "post_right";
+      goalX = 82.0;
+      goalY = +(29 + h4 * 46).toFixed(1);
+      goalZoneLabel = "Правая штанга";
+    }
+  } else {
+    // Goal or Save: inside goal mouth X: 19.5..80.5, Y: 26..80
+    if (!goalTarget) {
+      let sideSlot: "left" | "center" | "right" = tgtSide;
+      if (sideSlot === "center" && !txtCenter) {
+        if (outcome === "save") {
+          if (isRoutineSaveText) sideSlot = "center";
+          else if (isHeroicSaveText || h3 < 0.72) sideSlot = h3 < 0.36 ? "left" : "right";
+          else sideSlot = "center";
+        } else {
+          // Goal without explicit direction tends to corners realistically
+          sideSlot = h3 < 0.42 ? "left" : h3 < 0.84 ? "right" : "center";
+        }
+      }
+      let heightSlot: "top" | "mid" | "low" = txtTop ? "top" : txtLow ? "low" : "mid";
+      if (!txtTop && !txtLow) {
+        if (outcome === "save") {
+          if (isHeroicSaveText) heightSlot = h4 < 0.62 ? "top" : "low";
+          else if (isRoutineSaveText) heightSlot = "mid";
+          else heightSlot = h4 < 0.32 ? "top" : h4 < 0.68 ? "low" : "mid";
+        } else {
+          heightSlot = h4 < 0.34 ? "top" : h4 < 0.78 ? "low" : "mid";
+        }
+      }
+      goalTarget = `${heightSlot}_${sideSlot}`;
+    }
+
+    const [vKey, hKey] = goalTarget.includes("_") ? goalTarget.split("_") : ["mid", "center"];
+    if (hKey === "left") goalX = +(20.5 + h3 * 12).toFixed(1);
+    else if (hKey === "right") goalX = +(67.5 + h3 * 12).toFixed(1);
+    else goalX = +(41 + h3 * 18).toFixed(1);
+
+    if (vKey === "top") goalY = +(26.5 + h4 * 12).toFixed(1);
+    else if (vKey === "low") goalY = +(65 + h4 * 14).toFixed(1);
+    else goalY = +(43 + h4 * 17).toFixed(1);
+
+    const zMap: Record<string, string> = {
+      top_left: "Левая девятка",
+      top_center: "Под перекладину",
+      top_right: "Правая девятка",
+      mid_left: "Левый угол",
+      mid_center: "По центру ворот",
+      mid_right: "Правый угол",
+      low_left: "Левый нижний угол",
+      low_center: "По центру низом",
+      low_right: "Правый нижний угол"
+    };
+    goalZoneLabel = zMap[goalTarget] || "В створ ворот";
+  }
+
+  // Post-shot threat (PSxG) & Goalkeeper save difficulty
+  const onTarget = outcome === "goal" || outcome === "save";
+  let psxg = 0;
+  let saveDifficulty: "heroic" | "hard" | "routine" | null = null;
+  if (onTarget) {
+    const edgeDist = clamp(Math.abs(goalX - 50) / 31, 0, 1);
+    const isTopZone = goalY <= 40;
+    const isCornerZone = edgeDist >= 0.45;
+    const baseThreat = xg * (edgeDist < 0.25 ? 0.68 : 0.92 + edgeDist * 0.48)
+      + (isTopZone && isCornerZone ? 0.14 : isCornerZone ? 0.06 : 0);
+    psxg = +clamp(baseThreat, 0.03, 0.96).toFixed(2);
+    if (outcome === "save") {
+      if (isHeroicSaveText && psxg < 0.26) psxg = 0.26;
+      if (psxg >= 0.28 || (isTopZone && isCornerZone && xg >= 0.12) || isHeroicSaveText) {
+        saveDifficulty = "heroic";
+      } else if (psxg >= 0.14 || isCornerZone) {
+        saveDifficulty = "hard";
+      } else {
+        saveDifficulty = "routine";
+      }
+    }
+  }
+
+  return {
+    pitchX,
+    pitchY,
+    pitchZone,
+    pitchZoneLabel,
+    goalX,
+    goalY,
+    goalTarget,
+    goalZoneLabel,
+    onTarget,
+    psxg,
+    saveDifficulty
+  };
+}
+function buildMatchShotMap(events: any[], ctx: any) {
+  const activeGk: Record<"home" | "away", string | null> = { home: null, away: null };
+  const gkMeta: Record<string, { id: string; name: string; side: "home" | "away"; shotsFaced: number; saves: number; goalsConceded: number; heroSaves: number; hardSaves: number; routineSaves: number; xgFaced: number; psxgFaced: number; zoneSaves: { corners: number; center: number; top: number; low: number } }> = {};
+
+  const ensureGk = (pid: string | null | undefined, side: "home" | "away") => {
+    if (!pid) return null;
+    if (!gkMeta[pid]) {
+      gkMeta[pid] = {
+        id: pid,
+        name: ctx?.names?.[pid] || "Вратарь",
+        side: (ctx?.pidSide?.[pid] === "home" || ctx?.pidSide?.[pid] === "away") ? ctx.pidSide[pid] : side,
+        shotsFaced: 0,
+        saves: 0,
+        goalsConceded: 0,
+        heroSaves: 0,
+        hardSaves: 0,
+        routineSaves: 0,
+        xgFaced: 0,
+        psxgFaced: 0,
+        zoneSaves: { corners: 0, center: 0, top: 0, low: 0 }
+      };
+    }
+    return gkMeta[pid];
+  };
+
+  for (const s of ["home", "away"] as const) {
+    const starters = Array.isArray(ctx?.lineup?.[s]?.starters) ? ctx.lineup[s].starters : [];
+    const gkPid = starters.find((pid: string) => ctx?.pos?.[pid] === "\u0412\u0420") || starters[0] || null;
+    if (gkPid) {
+      activeGk[s] = gkPid;
+      if (ctx?.pos?.[gkPid] === "\u0412\u0420") ensureGk(gkPid, s);
+    }
+  }
+
+  const shots: any[] = [];
+  let open: { s: "home" | "away"; pid: string | null; xg: number; ev: any; isPenalty: boolean; isFreekick: boolean } | null = null;
+  let pendingPenaltySide: "home" | "away" | null = null;
+  let pendingPenaltyTime = -1;
+  let lastFkSide: "home" | "away" | null = null;
+  let lastFkTime = -1;
+
+  const pushShot = (params: {
+    idx: number;
+    attSide: "home" | "away";
+    shooterPid: string | null;
+    gkPid: string | null;
+    outcome: "goal" | "save" | "post" | "miss" | "blocked";
+    shotEv: any;
+    outcomeEv: any;
+    xg: number;
+    isPenalty: boolean;
+    isFreekick: boolean;
+  }) => {
+    const evRef = params.outcomeEv || params.shotEv;
+    const min = Number(evRef?.min ?? params.shotEv?.min ?? 0);
+    const sec = Number(evRef?.sec ?? params.shotEv?.sec ?? 0);
+    const defSide: "home" | "away" = params.attSide === "home" ? "away" : "home";
+    const resolvedGkPid = params.gkPid || activeGk[defSide] || null;
+    const spatial = inferShotSpatialData({
+      shotEv: params.shotEv,
+      outcomeEv: params.outcomeEv,
+      outcome: params.outcome,
+      idx: params.idx,
+      min,
+      sec,
+      attSide: params.attSide,
+      xg: params.xg,
+      isPenalty: params.isPenalty,
+      isFreekick: params.isFreekick
+    });
+
+    const shooterName = (params.shooterPid && ctx?.names?.[params.shooterPid])
+      || (params.shotEv?.players?.[0])
+      || (params.outcome !== "save" ? params.outcomeEv?.players?.[0] : params.outcomeEv?.players?.[1])
+      || "Игрок";
+    const gkName = (resolvedGkPid && ctx?.names?.[resolvedGkPid])
+      || (params.outcome === "save" ? params.outcomeEv?.players?.[0] : null)
+      || "Вратарь";
+
+    const shotItem = {
+      id: `sh_${params.idx}_${min}_${sec}`,
+      min,
+      sec,
+      side: params.attSide,
+      defSide,
+      outcome: params.outcome,
+      shooterId: params.shooterPid || null,
+      shooterName,
+      gkId: resolvedGkPid,
+      gkName,
+      xg: +clamp(params.xg, 0.01, 0.96).toFixed(2),
+      psxg: spatial.psxg,
+      onTarget: spatial.onTarget,
+      isPenalty: params.isPenalty,
+      isFreekick: params.isFreekick,
+      pitchX: spatial.pitchX,
+      pitchY: spatial.pitchY,
+      pitchZone: spatial.pitchZone,
+      pitchZoneLabel: spatial.pitchZoneLabel,
+      goalX: spatial.goalX,
+      goalY: spatial.goalY,
+      goalTarget: spatial.goalTarget,
+      goalZoneLabel: spatial.goalZoneLabel,
+      saveDifficulty: spatial.saveDifficulty,
+      text: String(params.outcomeEv?.text || params.shotEv?.text || "").trim(),
+      shotText: String(params.shotEv?.text || "").trim()
+    };
+    shots.push(shotItem);
+
+    if (spatial.onTarget && resolvedGkPid) {
+      const gkRec = ensureGk(resolvedGkPid, defSide);
+      if (gkRec) {
+        gkRec.shotsFaced++;
+        gkRec.xgFaced = +(gkRec.xgFaced + shotItem.xg).toFixed(2);
+        gkRec.psxgFaced = +(gkRec.psxgFaced + spatial.psxg).toFixed(2);
+        if (params.outcome === "save") {
+          gkRec.saves++;
+          if (spatial.saveDifficulty === "heroic") gkRec.heroSaves++;
+          else if (spatial.saveDifficulty === "hard") gkRec.hardSaves++;
+          else gkRec.routineSaves++;
+          if (Math.abs(spatial.goalX - 50) >= 14) gkRec.zoneSaves.corners++;
+          else gkRec.zoneSaves.center++;
+          if (spatial.goalY <= 40) gkRec.zoneSaves.top++;
+          else if (spatial.goalY >= 64) gkRec.zoneSaves.low++;
+        } else if (params.outcome === "goal") {
+          gkRec.goalsConceded++;
+        }
+      }
+    }
+  };
+
+  (Array.isArray(events) ? events : []).forEach((e, i) => {
+    if (!e || Number(e.min) < 0) return;
+    if (String(e.type || "").startsWith("pen_shootout")) return;
+    const tSec = Number(e.min || 0) * 60 + Number(e.sec || 0);
+    const s = e.team;
+    const ok = s === "home" || s === "away";
+    const o: "home" | "away" = s === "home" ? "away" : "home";
+    const p0 = e.pids?.[0] || null;
+    const p1 = e.pids?.[1] || null;
+
+    if (e.type === "sub" && ok) {
+      if (p0 && (ctx?.pos?.[p0] === "\u0412\u0420" || p1 === activeGk[s])) {
+        activeGk[s] = p0;
+        ensureGk(p0, s);
+      }
+      return;
+    }
+    if ((e.type === "red" || e.type === "injury") && p0 && (p0 === activeGk.home || p0 === activeGk.away)) {
+      const sd = ctx?.pidSide?.[p0] || (p0 === activeGk.home ? "home" : "away");
+      if (activeGk[sd] === p0) activeGk[sd] = null;
+      return;
+    }
+    if (e.type === "var" && /отмен|не\s+назнач/i.test(String(e.text || ""))) {
+      pendingPenaltySide = null;
+      return;
+    }
+    if (e.type === "penalty" && ok) {
+      pendingPenaltySide = s;
+      pendingPenaltyTime = tSec;
+      return;
+    }
+    if (e.type === "freekick" && ok) {
+      lastFkSide = s;
+      lastFkTime = tSec;
+      return;
+    }
+
+    if (e.type === "shot" && ok) {
+      if (open) {
+        pushShot({
+          idx: i,
+          attSide: open.s,
+          shooterPid: open.pid,
+          gkPid: activeGk[open.s === "home" ? "away" : "home"],
+          outcome: "blocked",
+          shotEv: open.ev,
+          outcomeEv: null,
+          xg: open.xg,
+          isPenalty: open.isPenalty,
+          isFreekick: open.isFreekick
+        });
+      }
+      const isPen = pendingPenaltySide === s && Math.abs(tSec - pendingPenaltyTime) <= 180;
+      if (isPen) pendingPenaltySide = null;
+      const isFk = !isPen && lastFkSide === s && Math.abs(tSec - lastFkTime) <= 25 && !/навес|подач|розыгрыш/i.test(String(e.text || ""));
+      open = {
+        s,
+        pid: p0,
+        xg: Number(e.xg) || (isPen ? 0.76 : 0.08),
+        ev: e,
+        isPenalty: isPen,
+        isFreekick: isFk
+      };
+      return;
+    }
+
+    if (e.type === "goal" && ok) {
+      const isPen = open ? open.isPenalty : (pendingPenaltySide === s && Math.abs(tSec - pendingPenaltyTime) <= 180);
+      if (isPen) pendingPenaltySide = null;
+      const isFk = open ? open.isFreekick : (!isPen && lastFkSide === s && Math.abs(tSec - lastFkTime) <= 25 && !/навес|подач|розыгрыш/i.test(String(e.text || "")));
+      pushShot({
+        idx: i,
+        attSide: open ? open.s : s,
+        shooterPid: open?.pid || p0,
+        gkPid: activeGk[o],
+        outcome: "goal",
+        shotEv: open?.ev || null,
+        outcomeEv: e,
+        xg: open ? open.xg : (Number(e.xg) || (isPen ? 0.76 : 0.30)),
+        isPenalty: isPen,
+        isFreekick: isFk
+      });
+      open = null;
+      return;
+    }
+
+    if (e.type === "save" && ok) {
+      let gkPid = (p0 && ctx?.pos?.[p0] === "\u0412\u0420") ? p0 : (p1 && ctx?.pos?.[p1] === "\u0412\u0420") ? p1 : activeGk[s];
+      if (!gkPid) gkPid = activeGk[s];
+      const shooterPid = open?.pid || ((p1 && p1 !== gkPid && ctx?.pos?.[p1] !== "\u0412\u0420") ? p1 : (p0 && p0 !== gkPid && ctx?.pos?.[p0] !== "\u0412\u0420" ? p0 : null));
+      const isPen = open ? open.isPenalty : (pendingPenaltySide === o && Math.abs(tSec - pendingPenaltyTime) <= 180);
+      if (isPen) pendingPenaltySide = null;
+      const isFk = open ? open.isFreekick : (!isPen && lastFkSide === o && Math.abs(tSec - lastFkTime) <= 25);
+      pushShot({
+        idx: i,
+        attSide: open ? open.s : o,
+        shooterPid,
+        gkPid,
+        outcome: "save",
+        shotEv: open?.ev || null,
+        outcomeEv: e,
+        xg: open ? open.xg : (Number(e.xg) || (isPen ? 0.76 : 0.14)),
+        isPenalty: isPen,
+        isFreekick: isFk
+      });
+      open = null;
+      return;
+    }
+
+    if ((e.type === "miss" || e.type === "post") && ok) {
+      const isPen = open ? open.isPenalty : (pendingPenaltySide === s && Math.abs(tSec - pendingPenaltyTime) <= 180);
+      if (isPen) pendingPenaltySide = null;
+      const isFk = open ? open.isFreekick : (!isPen && lastFkSide === s && Math.abs(tSec - lastFkTime) <= 25);
+      pushShot({
+        idx: i,
+        attSide: open ? open.s : s,
+        shooterPid: open?.pid || p0,
+        gkPid: activeGk[o],
+        outcome: e.type,
+        shotEv: open?.ev || null,
+        outcomeEv: e,
+        xg: open ? open.xg : (Number(e.xg) || (isPen ? 0.76 : 0.06)),
+        isPenalty: isPen,
+        isFreekick: isFk
+      });
+      open = null;
+      return;
+    }
+  });
+
+  if (open) {
+    pushShot({
+      idx: (events?.length || 0),
+      attSide: open.s,
+      shooterPid: open.pid,
+      gkPid: activeGk[open.s === "home" ? "away" : "home"],
+      outcome: "blocked",
+      shotEv: open.ev,
+      outcomeEv: null,
+      xg: open.xg,
+      isPenalty: open.isPenalty,
+      isFreekick: open.isFreekick
+    });
+  }
+
+  const gkBySide: Record<"home" | "away", any[]> = { home: [], away: [] };
+  for (const g of Object.values(gkMeta)) {
+    const side = g.side === "away" ? "away" : "home";
+    const savePct = g.shotsFaced > 0 ? Math.round((g.saves / g.shotsFaced) * 100) : 100;
+    const goalsPrevented = +(g.psxgFaced - g.goalsConceded).toFixed(2);
+    gkBySide[side].push({ ...g, savePct, goalsPrevented });
+  }
+  for (const s of ["home", "away"] as const) {
+    gkBySide[s].sort((a, b) => b.shotsFaced - a.shotsFaced || b.saves - a.saves);
+  }
+
+  const zonesBySide = {
+    home: { sixYard: 0, box: 0, outside: 0, setPiece: 0 },
+    away: { sixYard: 0, box: 0, outside: 0, setPiece: 0 }
+  };
+  for (const sh of shots) {
+    const zb = zonesBySide[sh.side as "home" | "away"];
+    if (!zb) continue;
+    if (sh.isPenalty || sh.isFreekick) zb.setPiece++;
+    else if (sh.pitchZone === "six_yard") zb.sixYard++;
+    else if (String(sh.pitchZone || "").startsWith("outside")) zb.outside++;
+    else zb.box++;
+  }
+
+  return {
+    shots,
+    goalkeepers: gkBySide,
+    zones: zonesBySide
+  };
+}
 function computeStats(events, ctx, opts: any = null) {
   const mk = () => ({ g: 0, sh: 0, sot: 0, xg: 0, fo: 0, co: 0, yc: 0, rc: 0, staffYc: 0, staffRc: 0, tk: 0, sv: 0, off: 0, penF: 0, penA: 0, refF: 0, refA: 0, sub: 0 });
   const t = { home: mk(), away: mk() }, P = {}, posT = { home: 0, away: 0 };
@@ -22176,7 +22791,8 @@ function computeStats(events, ctx, opts: any = null) {
   const tot = posT.home + posT.away;
   const poss = tot > 0 ? [Math.round(posT.home / tot * 100)] : [50];
   poss.push(100 - poss[0]);
-  return { teams: t, players: P, poss, staffCards };
+  const shotMap = buildMatchShotMap(events, ctx);
+  return { teams: t, players: P, poss, staffCards, shotMap };
 }
 function buildLiveStatsPayload(m: any, f: any) {
   if (!m || !f || !m.ctx) return {};
@@ -27828,9 +28444,10 @@ app.get("/api/match/:id", async (req, res) => {
         const pPos = m.ctx?.pos?.[pid] || player(pid)?.pos || rest.pos;
         cleanPlayers[pid] = { ...rest, sv: pPos === "ВР" ? (rest.sv || 0) : 0 };
       }
-      out.stats = { ...rawStats, players: cleanPlayers };
+      const ensuredShotMap = rawStats.shotMap || buildMatchShotMap(out.events, m.ctx);
+      out.stats = { ...rawStats, players: cleanPlayers, shotMap: ensuredShotMap };
     } else {
-      out.stats = rawStats;
+      out.stats = rawStats ? { ...rawStats, shotMap: rawStats.shotMap || buildMatchShotMap(out.events, m.ctx) } : rawStats;
     }
     const show = isAdm || f.status === "done" || f.status === "live";
     if (m.ctx?.lineup) {

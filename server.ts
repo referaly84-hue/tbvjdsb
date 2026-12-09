@@ -22338,8 +22338,8 @@ function applyTechDefeat(f, pr) {
   advanceCup();
   save();
   try {
-    tgComp(f?.comp || "rpl", `\u26A0\uFE0F <b>\u0422\u0435\u0445\u043D\u0438\u0447\u0435\u0441\u043A\u043E\u0435 \u043F\u043E\u0440\u0430\u0436\u0435\u043D\u0438\u0435 (${f.hg}:${f.ag})</b>
-${esc(hName)} \u2014 ${esc(aName)}
+    tgMatchBroadcast(f, f?.comp || "rpl", `⚠️ <b>Техническое поражение (${f.hg}:${f.ag})</b>
+${esc(hName)} — ${esc(aName)}
 ${esc(f.note)}`, { ruleKey: "liveMatchEvents", kind: "tech_defeat" });
   } catch {
   }
@@ -22763,8 +22763,9 @@ function startLive(id) {
   if (f.pos === 0) {
     const motStart = getMatchOfTheTourInfo(f);
     const motStartLine = motStart.isMatchOfTheTour ? `⭐ <b>МАТЧ ТУРА${motStart.reason ? ` · ${esc(motStart.reason)}` : ""}</b>\n` : "";
+    const closedStartLine = isClosedFriendly(f) ? `🔒 <b>ЗАКРЫТЫЙ МАТЧ (только в боте для команд)</b>\n` : "";
     const showPreLine = m.ctx?.stadiumActivity?.showHighlights ? `\n🎭 <b>На арене:</b> ${esc(m.ctx.stadiumActivity.showHighlights)}` : "";
-    tgComp(f?.comp || "rpl", `${motStartLine}🏟 <b>${esc(sideDisplayName(f, "home"))} — ${esc(sideDisplayName(f, "away"))}</b>
+    tgMatchBroadcast(f, f?.comp || "rpl", `${closedStartLine}${motStartLine}🏟 <b>${esc(sideDisplayName(f, "home"))} — ${esc(sideDisplayName(f, "away"))}</b>
 ${esc(compName(f))}, ${esc(roundLabel(f))}${showPreLine}
 Трансляция началась${db.settings.siteUrl ? `: ${esc(db.settings.siteUrl)}/#/match/${id}` : ""}`, { ruleKey: "liveMatchEvents", kind: "match_start" });
     if (tgSendMatchInterviews(f, m, "preMatch")) {
@@ -23129,11 +23130,12 @@ async function finish(id) {
   }
   const motEnd = getMatchOfTheTourInfo(f);
   const motEndLine = motEnd.isMatchOfTheTour ? `⭐ <b>МАТЧ ТУРА${motEnd.reason ? ` · ${esc(motEnd.reason)}` : ""}</b>\n` : "";
+  const closedEndLine = isClosedFriendly(f) ? `🔒 <i>Закрытый формат (только в боте команд)</i>\n` : "";
   const attRec = f.attendance || settledStadium;
   const attLine = attRec && (attRec.total || attRec.totalAttendance)
     ? `\n👥 <b>Посещаемость:</b> ${Number(attRec.total ?? attRec.totalAttendance).toLocaleString("ru-RU")} / ${Number(attRec.capacity || 0).toLocaleString("ru-RU")} зрит. (${attRec.pct ?? attRec.fillPct ?? 0}%) · 🚌 <b>Гостевых болельщиков:</b> ${Number(attRec.awayFans || 0).toLocaleString("ru-RU")}${attRec.showHighlights ? `\n🎭 <b>Шоу на стадионе:</b> ${esc(attRec.showHighlights)}` : ""}`
     : "";
-  tgComp(f?.comp || "rpl", `${motEndLine}🏁 <b>Итог: ${esc(HName)} ${f.hg}:${f.ag} ${esc(AName)}</b>${f.pen ? ` (пен. ${f.pen.hg}:${f.pen.ag})` : ""}
+  tgMatchBroadcast(f, f?.comp || "rpl", `${closedEndLine}${motEndLine}🏁 <b>Итог: ${esc(HName)} ${f.hg}:${f.ag} ${esc(AName)}</b>${f.pen ? ` (пен. ${f.pen.hg}:${f.pen.ag})` : ""}
 Владение ${st.poss[0]}–${st.poss[1]}, удары ${st.teams.home.sh}–${st.teams.away.sh}, xG ${st.teams.home.xg}–${st.teams.away.xg}${attLine}${lightHighlights}${db.settings.siteUrl ? `
 ${esc(db.settings.siteUrl)}/#/match/${id}` : ""}`, { ruleKey: "liveMatchEvents", kind: "match_final" });
   if (tgSendMatchInterviews(f, m, "postMatch")) {
@@ -23382,12 +23384,13 @@ function tgShootout(f: any) {
   const penLead = hS === aS
     ? `Игра завершилась вничью (${hS}:${aS}). Судьба матча решается в серии 11-метровых!`
     : `Матч завершился со счётом ${hS}:${aS} — команды бьют серию пенальти по условиям встречи!`;
-  tgComp(f?.comp || "cup", `🥅 <b>СЕРИЯ ПЕНАЛЬТИ! ${hName} — ${aName}</b>
+  const closedPenTag = isClosedFriendly(f) ? "🔒 " : "";
+  tgMatchBroadcast(f, f?.comp || "cup", `${closedPenTag}🥅 <b>СЕРИЯ ПЕНАЛЬТИ! ${hName} — ${aName}</b>
 ${penLead}`, { ruleKey: "liveMatchEvents", kind: "shootout" });
   for (const k of f.pen.kicks) {
     const icon = k.scored ? "✅" : k.outcome === "saved" ? "🧤" : "❌";
     const verdict = k.scored ? "ГОЛ!" : k.outcome === "saved" ? "ВРАТАРЬ ТАЩИТ!" : k.outcome === "post" ? "ШТАНГА / ПЕРЕКЛАДИНА!" : "МИМО!";
-    tgComp(f?.comp || "cup", `${icon} <b>Пенальти · Удар ${k.round} (${esc(k.teamName)}) — ${verdict}</b>
+    tgMatchBroadcast(f, f?.comp || "cup", `${closedPenTag}${icon} <b>Пенальти · Удар ${k.round} (${esc(k.teamName)}) — ${verdict}</b>
 Бьёт: <b>${esc(k.takerName)}</b> · Вратарь: ${esc(k.gkName)}
 ${esc(k.text)}
 Счёт в серии: <b>${k.scoreAfter[0]}:${k.scoreAfter[1]}</b>`, { ruleKey: "liveMatchEvents", kind: "shootout" });
@@ -23472,6 +23475,81 @@ function splitTgText(raw: string, maxLen = 3900): string[] {
 }
 var channelsCtrl: ReturnType<typeof createChannelsController> | null = null;
 var matchTvCtrl: ReturnType<typeof createMatchTvController> | null = null;
+function normalizeFriendlyPrivacy(v: any): "open" | "closed" {
+  const s = String(v || "").trim().toLowerCase();
+  if (s === "closed" || s === "private" || s === "bot_only" || s === "закрытая" || s === "закрытый") return "closed";
+  return "open";
+}
+function isClosedFriendly(obj: any): boolean {
+  if (!obj) return false;
+  if (normalizeFriendlyPrivacy(obj.friendlyPrivacy || obj.privacy) !== "closed") return false;
+  return !obj.comp || obj.comp === FRIENDLY_COMP || obj.comp === "friendly" || obj.comp === "intra_squad" || !!obj.intraSquad || !!obj.friendlyId || !!obj.clubId;
+}
+function resolveClubTgChatIds(teamIds: Array<string | null | undefined>): string[] {
+  const targetTids = new Set(teamIds.map((x) => String(x || "").trim()).filter(Boolean));
+  if (!targetTids.size) return [];
+  const chatIds = new Set<string>();
+  for (const [rawKey, linkedTid] of Object.entries(db?.telegramClubLinks || {}) as [string, any][]) {
+    if (!linkedTid || !targetTids.has(String(linkedTid))) continue;
+    const cid = String(rawKey || "").replace(/^tg_/, "").replace(/[^0-9-]/g, "").trim();
+    if (/^-?\d{4,20}$/.test(cid)) chatIds.add(cid);
+  }
+  for (const tid of targetTids) {
+    const prof = db?.ownerProfiles?.[`club:${tid}`];
+    if (!prof?.telegramId) continue;
+    const cid = String(prof.telegramId).replace(/^tg_/, "").replace(/[^0-9-]/g, "").trim();
+    if (/^-?\d{4,20}$/.test(cid)) chatIds.add(cid);
+  }
+  return Array.from(chatIds);
+}
+var tgClubQ: Array<{ chatIds: string[]; text: string }> = [];
+var tgClubBusy = false;
+function enqueueClubTgMessage(teamIds: Array<string | null | undefined>, text: string) {
+  if (process.env.NODE_ENV === "test" || !text) return;
+  const chatIds = resolveClubTgChatIds(teamIds);
+  if (!chatIds.length) return;
+  if (tgClubQ.length >= 1500) tgClubQ.shift();
+  tgClubQ.push({ chatIds, text });
+  void tgClubPump();
+}
+async function tgClubPump() {
+  if (tgClubBusy) return;
+  tgClubBusy = true;
+  try {
+    while (tgClubQ.length) {
+      const job = tgClubQ.shift();
+      if (!job) continue;
+      const botToken = channelsCtrl?.resolveChannelCredentials?.("personal_bot")?.token || tgToken();
+      if (!botToken) continue;
+      for (const chatId of job.chatIds) {
+        try {
+          const r = await sendTelegramDirectMessage(botToken, chatId, job.text, "HTML");
+          if (r?.ok) {
+            if (db?.telegramUsers?.[`tg_${chatId}`]?.blockedBot) {
+              db.telegramUsers[`tg_${chatId}`].blockedBot = false;
+            }
+          } else if (r?.blocked) {
+            db.telegramUsers ||= {};
+            db.telegramUsers[`tg_${chatId}`] ||= { tgId: chatId };
+            db.telegramUsers[`tg_${chatId}`].blockedBot = true;
+          }
+        } catch {
+        }
+        await sleep(110);
+      }
+    }
+  } finally {
+    tgClubBusy = false;
+    if (tgClubQ.length) setTimeout(() => void tgClubPump(), 250);
+  }
+}
+function tgMatchBroadcast(f: any, comp: string, text: string, opts?: { ruleKey?: ChannelRuleKey; extraComps?: string[]; kind?: string }) {
+  if (isClosedFriendly(f)) {
+    enqueueClubTgMessage([f?.home, f?.away], text);
+    return;
+  }
+  tgComp(comp, text, opts);
+}
 function tgComp(comp: string, text: string, opts?: { ruleKey?: ChannelRuleKey; extraComps?: string[]; kind?: string }) {
   if (process.env.NODE_ENV === "test" || !text) return;
   if (channelsCtrl) {
@@ -23719,7 +23797,8 @@ function tgEvent(f, e) {
   const personTag = e.person ? `\n👔 <b>${esc(e.person)}</b> (${e.role === "head" ? "главный тренер" : "тренерский штаб"})` : "";
   const benchTag = e.benchCard ? `\n💺 <i>Со скамейки запасных</i>` : "";
   const body = `${personTag}${benchTag}${text ? `\n${text}` : ""}`;
-  tgComp(f?.comp || "rpl", `${motEvTag}${body ? `${title}${body}` : title}`, { ruleKey: "liveMatchEvents", kind: "liveMatchEvents" });
+  const closedPrefix = isClosedFriendly(f) ? "🔒 " : "";
+  tgMatchBroadcast(f, f?.comp || "rpl", `${closedPrefix}${motEvTag}${body ? `${title}${body}` : title}`, { ruleKey: "liveMatchEvents", kind: "liveMatchEvents" });
 }
 function buildMatchInterviewTgMessages(f: any, m: any, stage: "preMatch" | "halftime" | "postMatch"): string[] {
   if (!f || !m) return [];
@@ -23854,8 +23933,9 @@ function tgSendMatchInterviews(f: any, m: any, stage: "preMatch" | "halftime" | 
   const msgs = buildMatchInterviewTgMessages(f, m, stage);
   if (!msgs.length) return false;
   f.tgInterviewsSent[stage] = true;
+  const closedPrefix = isClosedFriendly(f) ? "🔒 " : "";
   for (const msg of msgs) {
-    tgComp(f?.comp || "rpl", msg, { ruleKey: "liveMatchEvents", kind: "interview" });
+    tgMatchBroadcast(f, f?.comp || "rpl", `${closedPrefix}${msg}`, { ruleKey: "liveMatchEvents", kind: "interview" });
   }
   return true;
 }
@@ -27155,6 +27235,8 @@ var pubFx = (f, compact = false) => {
     groupId: f.groupId || null,
     qualRound: f.qualRound || null,
     cupStage: f.cupStage || null,
+    tieId: f.tieId || f.playoffTieId || null,
+    leg: f.leg || f.playoffLeg || null,
     playoffTieId: f.playoffTieId || null,
     playoffLeg: f.playoffLeg || null,
     round: f.round,
@@ -27175,6 +27257,8 @@ var pubFx = (f, compact = false) => {
     home: f.home,
     away: f.away,
     intraSquad: isIntraSquad(f),
+    friendlyPrivacy: (f.comp === FRIENDLY_COMP || isIntraSquad(f)) ? normalizeFriendlyPrivacy(f.friendlyPrivacy) : null,
+    isClosedFriendly: isClosedFriendly(f),
     homeLabel: isIntraSquad(f) ? (f.homeLabel || "Основа") : void 0,
     awayLabel: isIntraSquad(f) ? (f.awayLabel || "Запас") : void 0,
     homeName: sideDisplayName(f, "home"),
@@ -29794,11 +29878,207 @@ app.get("/api/players/search", (req, res) => {
   const lim = Math.max(1, Math.min(40, Number(req.query.limit) || 12));
   res.json(db.players.filter((p) => !p.foreignNational && norm(p.name).includes(q2)).sort((a, b) => (norm(a.name).startsWith(q2) ? 0 : 1) - (norm(b.name).startsWith(q2) ? 0 : 1)).slice(0, lim).map(pubPlayer));
 });
-app.get("/api/player/:id/stats", (req, res) => {
+function makeEmptyStatSummaryBucket() {
+  return {
+    games: 0,
+    starts: 0,
+    subIns: 0,
+    minutes: 0,
+    goals: 0,
+    assists: 0,
+    ga: 0,
+    shots: 0,
+    xg: 0,
+    tackles: 0,
+    saves: 0,
+    cleanSheets: 0,
+    conceded: 0,
+    foulsCommitted: 0,
+    foulsDrawn: 0,
+    yc: 0,
+    rc: 0,
+    ratingSum: 0,
+    ratingCount: 0,
+    avgRating: null as number | null
+  };
+}
+function finalizeStatSummaryBucket(b: any) {
+  b.avgRating = b.ratingCount > 0 ? +(b.ratingSum / b.ratingCount).toFixed(2) : null;
+  delete b.ratingSum;
+  delete b.ratingCount;
+  return b;
+}
+function summarizePlayersSeasonStatsSync(pids: Iterable<string>, targetSeason?: string) {
+  const curS = targetSeason || S();
+  const targetSet = new Set(Array.from(pids).map((x) => String(x || "").trim()).filter(Boolean));
+  const result = new Map<string, { season: any; allTime: any; byTeam: Record<string, any> }>();
+  if (!targetSet.size) return result;
+
+  for (const pid of targetSet) {
+    result.set(pid, {
+      season: makeEmptyStatSummaryBucket(),
+      allTime: makeEmptyStatSummaryBucket(),
+      byTeam: {}
+    });
+  }
+
+  for (const f of db.fixtures || []) {
+    if (!f || f.status !== "done" || !f.st?.players) continue;
+    const pMap = f.st.players;
+    const matchedPids: string[] = [];
+    for (const pid of targetSet) {
+      if (pMap[pid]) matchedPids.push(pid);
+    }
+    if (!matchedPids.length) continue;
+
+    const mObj = getMatch(f.id);
+    const hg = typeof f.hg === "number" ? f.hg : (typeof f.homeScore === "number" ? f.homeScore : Number(f.st?.teams?.home?.g || 0));
+    const ag = typeof f.ag === "number" ? f.ag : (typeof f.awayScore === "number" ? f.awayScore : Number(f.st?.teams?.away?.g || 0));
+    const isCurSeason = (f.season || curS) === curS;
+
+    let ratingsByPid: Map<string, number> | null = null;
+    const getRating = (pid: string) => {
+      if (!ratingsByPid) {
+        ratingsByPid = new Map<string, number>();
+        const ratingsArr = Array.isArray(mObj?.ratings) && mObj.ratings.length
+          ? mObj.ratings
+          : (mObj ? computeMatchRatings(mObj, f, sideDisplayName(f, "home"), sideDisplayName(f, "away")) : []);
+        for (const r of ratingsArr) {
+          const rPid = r?.playerId || r?.id;
+          if (rPid && Number.isFinite(Number(r.rating))) {
+            ratingsByPid.set(String(rPid), +Number(r.rating).toFixed(2));
+          }
+        }
+      }
+      return ratingsByPid.has(pid) ? ratingsByPid.get(pid)! : null;
+    };
+
+    for (const pid of matchedPids) {
+      const p = player(pid);
+      const ps = pMap[pid];
+      const side = (ps.side === "home" || ps.side === "away")
+        ? ps.side
+        : (f.home !== f.away
+          ? (ps.t === f.away ? "away" : (ps.t === f.home ? "home" : (p?.teamId === f.away ? "away" : "home")))
+          : (mObj?.ctx?.pidSide?.[pid] || "home"));
+      const tid = String(ps.t || (side === "away" ? f.away : f.home) || "");
+      const startersArr = mObj?.ctx?.lineup?.[side]?.starters || f.lineups?.[side]?.starters || db.lineups?.[lineupKey(f, tid, side)]?.starters || db.lineups?.[f.id + ":" + tid]?.starters || [];
+      const startersSet = new Set((Array.isArray(startersArr) ? startersArr : []).map((x: any) => typeof x === "string" ? x : x?.id).filter(Boolean));
+      let hasSubIn = false;
+      if (Array.isArray(mObj?.events)) {
+        for (const ev of mObj.events) {
+          if (ev?.type === "sub" && (isIntraSquad(f) || ev?.team === side) && ev?.pids?.[0] === pid) {
+            hasSubIn = true;
+            break;
+          }
+        }
+      }
+      const isStarter = ps.started === true || startersSet.has(pid);
+      const minVal = Number(ps.min || 0);
+      const gVal = Number(ps.g || 0);
+      const aVal = Number(ps.a || 0);
+      const shVal = Number(ps.sh || 0);
+      const xgVal = Number(ps.xg || 0);
+      const tkVal = Number(ps.tk || 0);
+      const isGkPos = (p?.pos || ps.pos) === "ВР";
+      const svVal = isGkPos ? Number(ps.sv || 0) : 0;
+      const ffVal = Number(ps.ff || ps.fo || 0);
+      const faVal = Number(ps.fa || 0);
+      const ycVal = Number(ps.yc || 0);
+      const rcVal = Number(ps.rc || 0);
+      const isSubIn = !isStarter && (minVal > 0 || hasSubIn || gVal > 0 || aVal > 0 || svVal > 0 || tkVal > 0 || shVal > 0);
+      const hasPlayed = isStarter || isSubIn;
+      const hasBenchCardOnly = !hasPlayed && (ycVal > 0 || rcVal > 0);
+      if (!hasPlayed && !hasBenchCardOnly) continue;
+
+      const oppGoals = side === "away" ? hg : ag;
+      const csVal = hasPlayed ? (isGkPos ? (Number(ps.cs || 0) > 0 || (oppGoals === 0 && minVal >= 45) ? 1 : 0) : (oppGoals === 0 && minVal >= 45 ? 1 : 0)) : 0;
+      const matchRating = hasPlayed ? getRating(pid) : null;
+
+      const applyBucket = (b: any) => {
+        if (hasPlayed) {
+          b.games += 1;
+          if (isStarter) b.starts += 1;
+          else b.subIns += 1;
+          b.minutes += minVal;
+          b.goals += gVal;
+          b.assists += aVal;
+          b.ga += gVal + aVal;
+          b.shots += shVal;
+          b.xg = +(b.xg + xgVal).toFixed(2);
+          b.tackles += tkVal;
+          b.saves += svVal;
+          b.cleanSheets += csVal;
+          b.conceded += oppGoals;
+          b.foulsCommitted += ffVal;
+          b.foulsDrawn += faVal;
+        }
+        b.yc += ycVal;
+        b.rc += rcVal;
+        if (matchRating !== null) {
+          b.ratingSum += matchRating;
+          b.ratingCount += 1;
+        }
+      };
+
+      const entry = result.get(pid)!;
+      applyBucket(entry.allTime);
+      if (isCurSeason) {
+        applyBucket(entry.season);
+        if (tid) {
+          entry.byTeam[tid] ||= makeEmptyStatSummaryBucket();
+          applyBucket(entry.byTeam[tid]);
+        }
+      }
+    }
+  }
+
+  for (const [pid, entry] of result.entries()) {
+    finalizeStatSummaryBucket(entry.season);
+    finalizeStatSummaryBucket(entry.allTime);
+    for (const tb of Object.values(entry.byTeam)) {
+      finalizeStatSummaryBucket(tb);
+    }
+    const wl = db.scoutWatchlist?.[pid];
+    if (entry.season.games === 0 && wl) {
+      if (Number(wl.games || wl.matches || 0) > 0) entry.season.games = Number(wl.games || wl.matches || 0);
+      if (Number(wl.goals || 0) > 0) entry.season.goals = Number(wl.goals || 0);
+      if (Number(wl.assists || 0) > 0) entry.season.assists = Number(wl.assists || 0);
+      entry.season.ga = entry.season.goals + entry.season.assists;
+      if (Number(wl.saves || 0) > 0) entry.season.saves = Number(wl.saves || 0);
+      if (Number(wl.cleanSheets || 0) > 0) entry.season.cleanSheets = Number(wl.cleanSheets || 0);
+    }
+    if (entry.season.avgRating === null && wl?.avgRating) {
+      entry.season.avgRating = Number(wl.avgRating);
+    }
+  }
+  return result;
+}
+async function summarizePlayersSeasonStatsAsync(pids: Iterable<string>, targetSeason?: string) {
+  const targetSet = new Set(Array.from(pids).map((x) => String(x || "").trim()).filter(Boolean));
+  if (targetSet.size && pgActive) {
+    const fids: string[] = [];
+    for (const f of db.fixtures || []) {
+      if (!f || f.status !== "done" || !f.st?.players) continue;
+      for (const pid of targetSet) {
+        if (f.st.players[pid]) { fids.push(f.id); break; }
+      }
+    }
+    if (fids.length) await ensureMatches(fids);
+  }
+  return summarizePlayersSeasonStatsSync(targetSet, targetSeason);
+}
+app.get("/api/player/:id/stats", async (req, res) => {
   const pid = String(req.params.id || "").trim();
   const p = player(pid);
   if (!p) return res.status(404).json({ error: "Игрок не найден" });
   const curS = S();
+  if (pgActive) {
+    const pFids = (db.fixtures || [])
+      .filter((f: any) => f && f.status === "done" && f.st?.players && f.st.players[pid])
+      .map((f: any) => f.id);
+    if (pFids.length) await ensureMatches(pFids);
+  }
   const refDate = todayMsk();
   const curTeamObj = p.teamId ? team(p.teamId) : null;
   const currentTeamName = p.teamId
@@ -29989,6 +30269,21 @@ app.get("/api/player/:id/stats", (req, res) => {
   const playerMood = p.teamId ? computePlayerMood(getMoraleCtx(), p) : null;
   const statsActor = req.me ? resolveActor(req) : null;
   const playerTalkCooldown = statsActor ? getPlayerTalkCooldownSummary(db, statsActor.actorKey) : null;
+  const isLoanedPlayer = !!(p.loanFromId || p.loanFrom || p.loanUntil || (p.loanTerm && /аренд/i.test(p.loanTerm)));
+  let loanClubTotals: any = null;
+  if (isLoanedPlayer && p.teamId) {
+    const batch = summarizePlayersSeasonStatsSync([pid], curS).get(pid);
+    if (batch?.byTeam?.[p.teamId]) loanClubTotals = batch.byTeam[p.teamId];
+  }
+  const scoutWl = db.scoutWatchlist?.[pid] || null;
+  if (totals.games === 0 && scoutWl && Number(scoutWl.games || scoutWl.matches || 0) > 0) {
+    totals.games = Number(scoutWl.games || scoutWl.matches || 0);
+    totals.goals = Number(scoutWl.goals || 0);
+    totals.assists = Number(scoutWl.assists || 0);
+    totals.ga = totals.goals + totals.assists;
+    totals.saves = Number(scoutWl.saves || 0);
+    totals.cleanSheets = Number(scoutWl.cleanSheets || 0);
+  }
   res.json({
     player: {
       ...pub,
@@ -30000,7 +30295,10 @@ app.get("/api/player/:id/stats", (req, res) => {
       isFreeAgent: Boolean(!p.teamId && !p.abroadClub),
       inRegistration: Array.isArray(curTeamObj?.squad) ? curTeamObj.squad.includes(p.id) : false,
       loanFrom: p.loanFrom || null,
+      loanFromId: p.loanFromId || null,
       loanUntil: p.loanUntil || null,
+      loanUntilText: normalizeLoanUntil(p.loanUntil) ? ruDateStr(normalizeLoanUntil(p.loanUntil)) : null,
+      loanedTo: isLoanedPlayer ? currentTeamName : null,
       available: isAvail(p, refDate, curTeamObj?.comp || "rpl"),
       unavailText: unavailText(p, refDate, curTeamObj?.comp || "rpl"),
       mood: playerMood
@@ -30009,6 +30307,8 @@ app.get("/api/player/:id/stats", (req, res) => {
     season: curS,
     totals,
     allTimeTotals,
+    loanClubTotals,
+    loanClubName: isLoanedPlayer ? currentTeamName : null,
     byComp,
     recentMatches
   });
@@ -30377,6 +30677,38 @@ async function getTeamStats(teamId, query, includePortrait = false) {
     .sort((a, b) => (String(b.date || "") + String(b.time || "")).localeCompare(String(a.date || "") + String(a.time || "")))
     .slice(0, 15)
     .map(mapLatestFx);
+  const loanedOutRaw = (db.players || []).filter((p: any) => p.loanFromId === teamId && p.teamId !== teamId);
+  let loanedOutPlayers: any[] = [];
+  if (loanedOutRaw.length) {
+    const loStatsMap = await summarizePlayersSeasonStatsAsync(loanedOutRaw.map((p: any) => p.id), activeSeason);
+    loanedOutPlayers = loanedOutRaw.map((p: any) => {
+      const stEntry = loStatsMap.get(p.id);
+      const loanToName = p.abroadClub ? `${p.abroadClub} (${p.abroadCountry || "за рубеж"})` : (p.teamId ? tn(p.teamId) : "Другой клуб");
+      return {
+        pid: p.id,
+        id: p.id,
+        name: p.name,
+        pos: p.pos || "ЦП",
+        number: p.number || p.num || null,
+        loanedTo: loanToName,
+        loanedToId: p.teamId || null,
+        loanUntil: normalizeLoanUntil(p.loanUntil) || null,
+        loanUntilText: normalizeLoanUntil(p.loanUntil) ? ruDateStr(normalizeLoanUntil(p.loanUntil)) : null,
+        seasonStats: stEntry?.season || makeEmptyStatSummaryBucket(),
+        loanClubStats: (p.teamId && stEntry?.byTeam?.[p.teamId]) ? stEntry.byTeam[p.teamId] : null,
+        allTimeStats: stEntry?.allTime || null
+      };
+    });
+  }
+  const playersWithLoanMeta = playersList.map((pl: any) => {
+    const dbP = player(pl.pid);
+    return {
+      ...pl,
+      loanFrom: dbP?.loanFrom || null,
+      loanFromId: dbP?.loanFromId || null,
+      loanUntil: normalizeLoanUntil(dbP?.loanUntil) || null
+    };
+  });
   return {
     team: pubTeam(t, !!includePortrait),
     period,
@@ -30432,7 +30764,8 @@ async function getTeamStats(teamId, query, includePortrait = false) {
     },
     recentMatches,
     latestTeamMatches,
-    players: playersList,
+    players: playersWithLoanMeta,
+    loanedOutPlayers,
     leaders: {
       topScorer,
       topAssister,
@@ -31136,8 +31469,17 @@ app.post("/api/admin/stadiums/auto-photos", admin, async (req, res) => {
     return fail(res, err?.message || "Ошибка автоподбора фото стадионов", 500);
   }
 });
-app.get("/api/club", needClub, (req, res) => {
+app.get("/api/club", needClub, async (req, res) => {
+  try {
   const t = team(req.tid), ro = rosterOf(req.tid), sq = squadOf(req.tid);
+  const loanedOutPlayersRaw = (db.players || []).filter((p) => p.loanFromId === req.tid && p.teamId !== req.tid);
+  const statsTargetIds = [
+    ...ro.filter((p) => !!(p.loanFrom || p.loanFromId || p.loanUntil || (p.loanTerm && /аренд/i.test(p.loanTerm)))).map((p) => p.id),
+    ...loanedOutPlayersRaw.map((p) => p.id)
+  ];
+  const clubLoanStatsMap = statsTargetIds.length
+    ? await summarizePlayersSeasonStatsAsync(statsTargetIds)
+    : new Map<string, { season: any; allTime: any; byTeam: Record<string, any> }>();
   const regSet = new Set(sq.map((p) => p.id));
   const squadMax = Math.min(28, db.settings.squadMax || 28);
   const registrationWindow = getTransferWindowState();
@@ -31172,16 +31514,24 @@ app.get("/api/club", needClub, (req, res) => {
   const clubMoraleMap = buildClubMoraleMap(getMoraleCtx(), req.tid);
   const clubActor = resolveActor(req);
   const playerTalkCooldown = getPlayerTalkCooldownSummary(db, clubActor.actorKey);
-  const mapClubPlayer = (p, fComp = null, fDate = today) => ({
-    ...pubPlayer(p, fComp, isAdmin),
-    inRegistration: regSet.has(p.id),
-    available: isAvail(p, fDate, fComp, req.tid),
-    unavailText: unavailText(p, fDate, fComp, req.tid),
-    anyBanText: banText(p, fDate),
-    mood: clubMoraleMap[p.id] || null,
-    ...(isAdmin && squadFatCalc ? { fatigue: squadFatCalc.forPlayer(p.id) } : {}),
-    card: isAdmin ? p : sanitizePlayerCardForPublic(p)
-  });
+  const mapClubPlayer = (p, fComp = null, fDate = today) => {
+    const lStats = clubLoanStatsMap.get(p.id);
+    return {
+      ...pubPlayer(p, fComp, isAdmin),
+      inRegistration: regSet.has(p.id),
+      available: isAvail(p, fDate, fComp, req.tid),
+      unavailText: unavailText(p, fDate, fComp, req.tid),
+      anyBanText: banText(p, fDate),
+      mood: clubMoraleMap[p.id] || null,
+      ...(lStats ? {
+        seasonStats: lStats.season,
+        loanClubStats: lStats.byTeam?.[req.tid] || null,
+        allTimeStats: lStats.allTime
+      } : {}),
+      ...(isAdmin && squadFatCalc ? { fatigue: squadFatCalc.forPlayer(p.id) } : {}),
+      card: isAdmin ? p : sanitizePlayerCardForPublic(p)
+    };
+  };
   const upcomingWithFatigue = up.map((f) => {
     const unrestricted = !!f.noRestrictions;
     const intra = isIntraSquad(f);
@@ -31317,11 +31667,17 @@ app.get("/api/club", needClub, (req, res) => {
     roster: ro.map((p) => mapClubPlayer(p, refComp, refDate)),
     squad: sq.map((p) => mapClubPlayer(p, refComp, refDate)),
     intraPoolInfo,
-    loanedOut: (db.players || []).filter((p) => p.loanFromId === req.tid && p.teamId !== req.tid).map((p) => ({
-      ...pubPlayer(p, null, isAdmin),
-      loanedTo: p.abroadClub ? `${p.abroadClub} (${p.abroadCountry || "за рубеж"})` : (p.teamId ? tn(p.teamId) : null),
-      loanedToId: p.teamId || null
-    })),
+    loanedOut: loanedOutPlayersRaw.map((p) => {
+      const lStats = clubLoanStatsMap.get(p.id);
+      return {
+        ...pubPlayer(p, null, isAdmin),
+        loanedTo: p.abroadClub ? `${p.abroadClub} (${p.abroadCountry || "за рубеж"})` : (p.teamId ? tn(p.teamId) : null),
+        loanedToId: p.teamId || null,
+        seasonStats: lStats?.season || makeEmptyStatSummaryBucket(),
+        loanClubStats: (p.teamId && lStats?.byTeam?.[p.teamId]) ? lStats.byTeam[p.teamId] : null,
+        allTimeStats: lStats?.allTime || null
+      };
+    }),
     tactic: db.tactics[req.tid]
       ? { ...db.tactics[req.tid], tactics: "", speech: "", training: "", plannedSubs: [] }
       : null,
@@ -31412,6 +31768,10 @@ app.get("/api/club", needClub, (req, res) => {
     playerTalkCooldown,
     transferWindowId: registrationWindow.windowId
   });
+  } catch (err: any) {
+    console.error("[GET /api/club]", err);
+    return fail(res, err?.message || "Ошибка загрузки клуба", 500);
+  }
 });
 function enrichClubWatchlist(teamId: string) {
   const rawList = (Array.isArray(db.clubWatchlist) ? db.clubWatchlist : []).filter((w: any) => w && w.teamId === teamId);
@@ -36010,7 +36370,12 @@ app.get("/api/admin/players", admin, (req, res) => {
     });
   }
   const compact = req.query.compact === "1";
-  res.json(l.slice(0, limit).map((p) => {
+  const sliced = l.slice(0, limit);
+  const loanedAdminPids = !compact
+    ? sliced.filter((p) => !!(p.loanFrom || p.loanFromId || p.loanUntil || (p.loanTerm && /аренд/i.test(p.loanTerm)))).map((p) => p.id)
+    : [];
+  const adminLoanStats = loanedAdminPids.length ? summarizePlayersSeasonStatsSync(loanedAdminPids) : new Map();
+  res.json(sliced.map((p) => {
     if (compact && eligible) {
       const st = getPlayerNationalStats(p);
       return {
@@ -36032,6 +36397,11 @@ app.get("/api/admin/players", admin, (req, res) => {
       };
     }
     const out: any = pubPlayer(p, null, true);
+    const lSt = adminLoanStats.get(p.id);
+    if (lSt) {
+      out.seasonStats = lSt.season;
+      if (p.teamId && lSt.byTeam?.[p.teamId]) out.loanClubStats = lSt.byTeam[p.teamId];
+    }
     if (eligible) {
       const st = getPlayerNationalStats(p);
       out.matches = st.matches;
@@ -36982,7 +37352,8 @@ app.post("/api/admin/fixture/tech-defeat", admin, (req, res) => {
   void maybeSendRoundAwardsToTg(f);
   try {
     const siteLink = db?.settings?.siteUrl ? `\n${esc(db.settings.siteUrl)}/#/match/${f.id}` : "";
-    tgComp(f?.comp || "rpl", `⚠️ <b>Техническое поражение (${f.hg}:${f.ag})</b>\n${esc(homeName)} — ${esc(awayName)}\n${esc(f.note)}${siteLink}`, { ruleKey: "liveMatchEvents", kind: "tech_defeat" });
+    const closedLine = isClosedFriendly(f) ? "🔒 <i>Закрытый формат (только в боте команд)</i>\n" : "";
+    tgMatchBroadcast(f, f?.comp || "rpl", `${closedLine}⚠️ <b>Техническое поражение (${f.hg}:${f.ag})</b>\n${esc(homeName)} — ${esc(awayName)}\n${esc(f.note)}${siteLink}`, { ruleKey: "liveMatchEvents", kind: "tech_defeat" });
   } catch {
   }
   res.json({ ok: 1, fixture: pubFx(f) });
@@ -39723,6 +40094,8 @@ var pubFriendly = (r) => {
     goldenGoal: !!r.goldenGoal,
     shootoutKicks: r.shootoutKicks || 5,
     tieBreakerInfo: resolveMatchTieBreakerRule(r),
+    friendlyPrivacy: normalizeFriendlyPrivacy(r.friendlyPrivacy),
+    isClosedFriendly: normalizeFriendlyPrivacy(r.friendlyPrivacy) === "closed",
     budget: r.budget,
     formattedBudget: isIntra ? "Бесплатный спарринг" : fmtEuro(r.budget),
     nationalType: r.nationalType || "",
@@ -39851,6 +40224,7 @@ function tryFinalizeFriendly(r) {
     friendlyExtraFormat: r.extraFormat || void 0,
     friendlyGoldenGoal: r.goldenGoal ? true : void 0,
     friendlyShootoutKicks: r.shootoutKicks || void 0,
+    friendlyPrivacy: normalizeFriendlyPrivacy(r.friendlyPrivacy),
     nationalType: r.nationalType || void 0,
     neutralField: place.neutral,
     stadium: place.neutral ? `${place.stadium} (\u043D\u0435\u0439\u0442\u0440\u0430\u043B\u044C\u043D\u043E\u0435 \u043F\u043E\u043B\u0435${place.city ? ", \u0433. " + place.city : ""})` : place.stadium,
@@ -39882,20 +40256,26 @@ function tryFinalizeFriendly(r) {
     const subFmtLine = sr.isCustom ? `\n🔄 Замены: <b>${esc(sr.label)}</b>` : "";
     const tbLine = tb.isCustom ? `\n⚖️ При ничьей: <b>${esc(tb.label)}</b>` : "";
     const varLine = `\n📺 VAR: <b>${esc(vr.shortLabel)}</b>`;
+    const isClosed = isClosedFriendly(f);
+    const privLine = `\n🔒 Формат трансляции: <b>${isClosed ? "Закрытый (только в боте команд)" : "Открытый (в канал)"}</b>`;
+    const sendFrNotice = (msg: string) => {
+      if (isClosed) enqueueClubTgMessage([place.home, place.away], msg);
+      else tg(msg);
+    };
     if (isIntra) {
-      tg(`⚽ <b>Внутрикомандный спарринг назначен</b>
+      sendFrNotice(`⚽ <b>Внутрикомандный спарринг назначен</b>
 «${esc(sideDisplayName(f, "home"))}» — «${esc(sideDisplayName(f, "away"))}»
 🎮 Игровое: <b>${esc(gameDate)} ${esc(gameTime)}</b>
 ⏰ Настоящее: <b>${esc(realDate)} ${esc(realTime)} МСК</b>
-🏟 ${esc(place.stadium)}${fmtLine}${subFmtLine}${tbLine}${varLine}
+🏟 ${esc(place.stadium)}${privLine}${fmtLine}${subFmtLine}${tbLine}${varLine}
 <i>${esc(r.conditions)}</i>`);
     } else {
-      tg(`\u{1F91D} <b>\u0422\u043E\u0432\u0430\u0440\u0438\u0449\u0435\u0441\u043A\u0438\u0439 \u043C\u0430\u0442\u0447 \u0441\u043E\u0433\u043B\u0430\u0441\u043E\u0432\u0430\u043D</b>
+      sendFrNotice(`\u{1F91D} <b>\u0422\u043E\u0432\u0430\u0440\u0438\u0449\u0435\u0441\u043A\u0438\u0439 \u043C\u0430\u0442\u0447 \u0441\u043E\u0433\u043B\u0430\u0441\u043E\u0432\u0430\u043D</b>
 \xAB${esc(tn(place.home))}\xBB \u2014 \xAB${esc(tn(place.away))}\xBB
 \u{1F3AE} \u0418\u0433\u0440\u043E\u0432\u043E\u0435: <b>${esc(gameDate)} ${esc(gameTime)}</b>
 \u23F0 \u041D\u0430\u0441\u0442\u043E\u044F\u0449\u0435\u0435: <b>${esc(realDate)} ${esc(realTime)} \u041C\u0421\u041A</b>
 \u{1F3DF} ${esc(place.stadium)}
-\u{1F4B6} \u0411\u044E\u0434\u0436\u0435\u0442 \u043C\u0430\u0442\u0447\u0430: <b>${esc(fmtEuro(budget))}</b>${fmtLine}${subFmtLine}${tbLine}${varLine}
+\u{1F4B6} \u0411\u044E\u0434\u0436\u0435\u0442 \u043C\u0430\u0442\u0447\u0430: <b>${esc(fmtEuro(budget))}</b>${privLine}${fmtLine}${subFmtLine}${tbLine}${varLine}
 <i>${esc(r.conditions)}</i>`);
     }
   } catch {
@@ -39989,6 +40369,7 @@ app.post("/api/club/friendly/intra/request", needClub, (req, res) => {
   const matchFormat = parseFriendlyMatchFormatInput(b);
   const varMode = normalizeVarMode(b.varMode);
   const tbInput = parseFriendlyTieBreakerInput(b);
+  const friendlyPrivacy = normalizeFriendlyPrivacy(b.friendlyPrivacy ?? b.privacy);
   const conditions = cleanTxt(b.conditions, 500) || `Внутрикомандный спарринг: ${homeLabel} против ${awayLabel}`;
   const r = {
     id: "fr_" + uid(),
@@ -40014,6 +40395,7 @@ app.post("/api/club/friendly/intra/request", needClub, (req, res) => {
     extraFormat: tbInput.extraFormat,
     goldenGoal: tbInput.goldenGoal,
     shootoutKicks: tbInput.shootoutKicks,
+    friendlyPrivacy,
     budget: 0,
     needOpponentApproval: false,
     opponentApproval: "not_required",
@@ -40033,13 +40415,16 @@ app.post("/api/club/friendly/intra/request", needClub, (req, res) => {
     const subFmtLine = sr.isCustom ? `\n🔄 Замены: <b>${esc(sr.label)}</b>` : "";
     const tbLine = tb.isCustom ? `\n⚖️ При ничьей: <b>${esc(tb.label)}</b>` : "";
     const varLine = `\n📺 VAR: <b>${esc(vr.shortLabel)}</b>`;
-    tg(`⚽ <b>Заявка на внутрикомандный спарринг</b>
+    const privLine = `\n${friendlyPrivacy === "closed" ? "🔒" : "🔓"} Формат: <b>${friendlyPrivacy === "closed" ? "Закрытый (только в боте команд)" : "Открытый (в канал)"}</b>`;
+    const intraReqMsg = `⚽ <b>Заявка на внутрикомандный спарринг</b>
 «${esc(A.name)} (${esc(homeLabel)})» — «${esc(A.name)} (${esc(awayLabel)})»
 🎮 Игровое: <b>${esc(gameDate)} ${esc(gameTime)}</b>
 ⏰ Настоящее: <b>${esc(realDate)} ${esc(realTime)} МСК</b>
-🏟 ${esc(friendlyPlace(r).stadium)}${fmtLine}${subFmtLine}${tbLine}${varLine}
+🏟 ${esc(friendlyPlace(r).stadium)}${privLine}${fmtLine}${subFmtLine}${tbLine}${varLine}
 <i>${esc(conditions)}</i>
-Требуется решение администратора.`);
+Требуется решение администратора.`;
+    if (friendlyPrivacy === "closed") enqueueClubTgMessage([A.id], intraReqMsg);
+    else tg(intraReqMsg);
   } catch {
   }
   res.json({
@@ -40115,6 +40500,7 @@ app.post("/api/club/friendly/request", needClub, (req, res) => {
   const matchFormat = parseFriendlyMatchFormatInput(b);
   const varMode = normalizeVarMode(b.varMode);
   const tbInput = parseFriendlyTieBreakerInput(b);
+  const friendlyPrivacy = normalizeFriendlyPrivacy(b.friendlyPrivacy ?? b.privacy);
   const conditions = cleanTxt(b.conditions, 500);
   if (conditions.length < 3) return fail(res, "\u041F\u0440\u043E\u043F\u0438\u0448\u0438\u0442\u0435 \u0443\u0441\u043B\u043E\u0432\u0438\u044F \u043C\u0430\u0442\u0447\u0430");
   const budget = Math.round(Number(b.budget));
@@ -40148,6 +40534,7 @@ app.post("/api/club/friendly/request", needClub, (req, res) => {
     extraFormat: tbInput.extraFormat,
     goldenGoal: tbInput.goldenGoal,
     shootoutKicks: tbInput.shootoutKicks,
+    friendlyPrivacy,
     budget,
     needOpponentApproval: needClub2,
     opponentApproval: needClub2 ? "pending" : "not_required",
@@ -40167,14 +40554,17 @@ app.post("/api/club/friendly/request", needClub, (req, res) => {
     const subFmtLine = sr.isCustom ? `\n🔄 Замены: <b>${esc(sr.label)}</b>` : "";
     const tbLine = tb.isCustom ? `\n⚖️ При ничьей: <b>${esc(tb.label)}</b>` : "";
     const varLine = `\n📺 VAR: <b>${esc(vr.shortLabel)}</b>`;
-    tg(`\u{1F91D} <b>\u0417\u0430\u044F\u0432\u043A\u0430 \u043D\u0430 \u0442\u043E\u0432\u0430\u0440\u0438\u0449\u0435\u0441\u043A\u0438\u0439 \u043C\u0430\u0442\u0447</b>
+    const privLine = `\n${friendlyPrivacy === "closed" ? "🔒" : "🔓"} Формат: <b>${friendlyPrivacy === "closed" ? "Закрытый (только в боте команд)" : "Открытый (в канал)"}</b>`;
+    const frReqMsg = `\u{1F91D} <b>\u0417\u0430\u044F\u0432\u043A\u0430 \u043D\u0430 \u0442\u043E\u0432\u0430\u0440\u0438\u0449\u0435\u0441\u043A\u0438\u0439 \u043C\u0430\u0442\u0447</b>
 \xAB${esc(A.name)}\xBB \u043F\u0440\u0438\u0433\u043B\u0430\u0448\u0430\u0435\u0442 \xAB${esc(B.name)}\xBB
 \u{1F3AE} \u0418\u0433\u0440\u043E\u0432\u043E\u0435: <b>${esc(gameDate)} ${esc(gameTime)}</b>
 \u23F0 \u041D\u0430\u0441\u0442\u043E\u044F\u0449\u0435\u0435: <b>${esc(realDate)} ${esc(realTime)} \u041C\u0421\u041A</b>
 \u{1F3DF} ${esc(pubFriendly(r).venueText)}
-\u{1F4B6} \u0411\u044E\u0434\u0436\u0435\u0442: <b>${esc(fmtEuro(budget))}</b>${fmtLine}${subFmtLine}${tbLine}${varLine}
+\u{1F4B6} \u0411\u044E\u0434\u0436\u0435\u0442: <b>${esc(fmtEuro(budget))}</b>${privLine}${fmtLine}${subFmtLine}${tbLine}${varLine}
 <i>${esc(conditions)}</i>
-${needClub2 ? "\u041D\u0443\u0436\u043D\u044B \u0441\u043E\u0433\u043B\u0430\u0441\u0438\u044F \u043A\u043B\u0443\u0431\u0430-\u0441\u043E\u043F\u0435\u0440\u043D\u0438\u043A\u0430 \u0438 \u0430\u0434\u043C\u0438\u043D\u0438\u0441\u0442\u0440\u0430\u0442\u043E\u0440\u0430." : "\u0422\u0440\u0435\u0431\u0443\u0435\u0442\u0441\u044F \u0440\u0435\u0448\u0435\u043D\u0438\u0435 \u0430\u0434\u043C\u0438\u043D\u0438\u0441\u0442\u0440\u0430\u0442\u043E\u0440\u0430."}`);
+${needClub2 ? "\u041D\u0443\u0436\u043D\u044B \u0441\u043E\u0433\u043B\u0430\u0441\u0438\u044F \u043A\u043B\u0443\u0431\u0430-\u0441\u043E\u043F\u0435\u0440\u043D\u0438\u043A\u0430 \u0438 \u0430\u0434\u043C\u0438\u043D\u0438\u0441\u0442\u0440\u0430\u0442\u043E\u0440\u0430." : "\u0422\u0440\u0435\u0431\u0443\u0435\u0442\u0441\u044F \u0440\u0435\u0448\u0435\u043D\u0438\u0435 \u0430\u0434\u043C\u0438\u043D\u0438\u0441\u0442\u0440\u0430\u0442\u043E\u0440\u0430."}`;
+    if (friendlyPrivacy === "closed") enqueueClubTgMessage([A.id, needClub2 ? B.id : ""], frReqMsg);
+    else tg(frReqMsg);
   } catch {
   }
   res.json({
@@ -40221,6 +40611,7 @@ app.post("/api/club/friendly/national/request", needClub, (req, res) => {
   const matchFormat = parseFriendlyMatchFormatInput(b);
   const varMode = normalizeVarMode(b.varMode);
   const tbInput = parseFriendlyTieBreakerInput(b);
+  const friendlyPrivacy = normalizeFriendlyPrivacy(b.friendlyPrivacy ?? b.privacy);
   const conditions = cleanTxt(b.conditions, 500) || "Товарищеский матч со сборной России";
   if ((db.friendlyRequests ||= []).some((r2) => r2.status === "pending" && r2.clubId === A.id && r2.opponentId === B.id && (r2.gameDate || r2.date) === gameDate)) {
     return fail(res, "Такая заявка на эту игровую дату уже подана и ждёт решения");
@@ -40250,6 +40641,7 @@ app.post("/api/club/friendly/national/request", needClub, (req, res) => {
     extraFormat: tbInput.extraFormat,
     goldenGoal: tbInput.goldenGoal,
     shootoutKicks: tbInput.shootoutKicks,
+    friendlyPrivacy,
     budget: 0,
     needOpponentApproval: false,
     opponentApproval: "not_required",
@@ -40269,7 +40661,10 @@ app.post("/api/club/friendly/national/request", needClub, (req, res) => {
     const subFmtLine = sr.isCustom ? `\n🔄 Замены: <b>${esc(sr.label)}</b>` : "";
     const tbLine = tb.isCustom ? `\n⚖️ При ничьей: <b>${esc(tb.label)}</b>` : "";
     const varLine = `\n📺 VAR: <b>${esc(vr.shortLabel)}</b>`;
-    tgComp(type === "u21" ? "national_u21" : "national", `🇷🇺 <b>Заявка на матч со сборной</b>\n«${esc(A.name)}» — «${esc(B.name)}»\n🎮 Игровое: <b>${esc(gameDate)} ${esc(gameTime)}</b>\n⏰ Настоящее: <b>${esc(realDate)} ${esc(realTime)} МСК</b>\n📺 Оплачено просмотрами рекламы: ${NT_FRIENDLY_REQUIRED_ADS}${fmtLine}${subFmtLine}${tbLine}${varLine}\n<i>${esc(conditions)}</i>`, { ruleKey: "transfersAndNews", kind: "nt_friendly" });
+    const privLine = `\n${friendlyPrivacy === "closed" ? "🔒" : "🔓"} Формат: <b>${friendlyPrivacy === "closed" ? "Закрытый (только в боте команд)" : "Открытый (в канал)"}</b>`;
+    const ntMsg = `🇷🇺 <b>Заявка на матч со сборной</b>\n«${esc(A.name)}» — «${esc(B.name)}»\n🎮 Игровое: <b>${esc(gameDate)} ${esc(gameTime)}</b>\n⏰ Настоящее: <b>${esc(realDate)} ${esc(realTime)} МСК</b>\n📺 Оплачено просмотрами рекламы: ${NT_FRIENDLY_REQUIRED_ADS}${privLine}${fmtLine}${subFmtLine}${tbLine}${varLine}\n<i>${esc(conditions)}</i>`;
+    if (friendlyPrivacy === "closed") enqueueClubTgMessage([A.id], ntMsg);
+    else tgComp(type === "u21" ? "national_u21" : "national", ntMsg, { ruleKey: "transfersAndNews", kind: "nt_friendly" });
   } catch {
   }
   res.json({ ok: 1, request: pubFriendly(r), message: `Заявка отправлена администратору. При отказе или отклонении на счёт клуба вернутся ${NT_FRIENDLY_REFUND_ADS} просмотров.`, ads: getNtFriendlyAdSummary(db, A.id) });

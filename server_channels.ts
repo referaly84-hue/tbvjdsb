@@ -688,6 +688,7 @@ export function createChannelsController(ctx: ChannelsServerContext) {
       // 2. Матчи из db.fixtures (с участием сборной)
       for (const f of db.fixtures || []) {
         if (!f || f.status === "cancelled") continue;
+        if (String(f.friendlyPrivacy || "").toLowerCase() === "closed") continue;
         if (normalizeFixtureCompKey(f) !== comp) continue;
         const rDate = String(f.realDate || f.date || "").slice(0, 10);
         if (rDate !== dateStr) continue;
@@ -727,6 +728,7 @@ export function createChannelsController(ctx: ChannelsServerContext) {
     } else {
       for (const f of db.fixtures || []) {
         if (!f || f.status === "cancelled") continue;
+        if (String(f.friendlyPrivacy || "").toLowerCase() === "closed") continue;
         if (normalizeFixtureCompKey(f) !== comp) continue;
         const rDate = String(f.realDate || f.date || "").slice(0, 10);
         if (rDate !== dateStr) continue;
@@ -1578,13 +1580,13 @@ export function createChannelsController(ctx: ChannelsServerContext) {
       let sub = COMP_META[comp]?.short || comp;
       if (!items.length && params.round && comp !== "national" && comp !== "national_u21") {
         items = ctx.seasonFx()
-          .filter((f) => normalizeFixtureCompKey(f) === comp && ctx.roundLabel(f) === params.round)
+          .filter((f) => String(f.friendlyPrivacy || "").toLowerCase() !== "closed" && normalizeFixtureCompKey(f) === comp && ctx.roundLabel(f) === params.round)
           .map(fixtureToPosterData);
         title = `РАСПИСАНИЕ · ${params.round}`;
       } else if (!items.length && comp !== "national" && comp !== "national_u21") {
         // Для превью покажем ближайший тур, если сегодня матчей нет
         const upcoming = ctx.seasonFx()
-          .filter((f) => normalizeFixtureCompKey(f) === comp && f.status !== "done")
+          .filter((f) => String(f.friendlyPrivacy || "").toLowerCase() !== "closed" && normalizeFixtureCompKey(f) === comp && f.status !== "done")
           .sort((a, b) => String(a.realDate || a.date || "").localeCompare(String(b.realDate || b.date || "")));
         const fallbackRound = upcoming[0] ? ctx.roundLabel(upcoming[0]) : "";
         if (fallbackRound) {

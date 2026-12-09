@@ -774,6 +774,28 @@ function formatWatchlistSeasonStats(w) {
   </div>`;
 }
 
+function formatClientLoanStatsHtml(p, opts = {}) {
+  if (!p) return '';
+  const ls = p.loanClubStats && typeof p.loanClubStats === 'object' ? p.loanClubStats : null;
+  const ss = p.seasonStats && typeof p.seasonStats === 'object' ? p.seasonStats : null;
+  const primary = (ls && (ls.games > 0 || !ss || ss.games === 0)) ? ls : (ss || ls);
+  const usingLoanClub = !!(ls && primary === ls && ls.games > 0);
+  if (!primary || (!primary.games && !primary.yc && !primary.rc)) {
+    return `<div class="muted small" style="margin-top:3px">📊 Статистика сезона: пока нет сыгранных матчей</div>`;
+  }
+  const isGk = p.pos === 'ВР' || p.posGroup === 'gk';
+  const cardsStr = (primary.yc || primary.rc) ? ` · ЖК/КК: ${primary.yc || 0}/${primary.rc || 0}` : '';
+  const ratStr = primary.avgRating != null ? ` · ★ <b>${Number(primary.avgRating).toFixed(2)}</b>` : '';
+  const metrics = isGk
+    ? `И: <b>${primary.games || 0}</b> (${primary.starts || 0} ст · ${primary.minutes || 0}') · Сейвы: <b>${primary.saves || 0}</b> · Сух: <b>${primary.cleanSheets || 0}</b> · Проп: <b>${primary.conceded || 0}</b>${cardsStr}${ratStr}`
+    : `И: <b>${primary.games || 0}</b> (${primary.starts || 0} ст · ${primary.minutes || 0}') · Г: <b>${primary.goals || 0}</b> · П: <b>${primary.assists || 0}</b> · Г+П: <b>${primary.ga || ((primary.goals || 0) + (primary.assists || 0))}</b>${cardsStr}${ratStr}`;
+  const extraSeason = (usingLoanClub && ss && ss.games > (ls.games || 0))
+    ? ` <span class="muted">(всего за сезон: ${ss.games} игр, ${isGk ? `${ss.saves || 0} сейв., ${ss.cleanSheets || 0} сух.` : `${ss.goals || 0}Г+${ss.assists || 0}П`})</span>`
+    : '';
+  const scopeLbl = opts.scopeLabel || (usingLoanClub ? 'В аренде' : 'За сезон');
+  return `<div class="small" style="margin-top:3px;color:#334155;font-variant-numeric:tabular-nums">📊 <b>${e(scopeLbl)}:</b> ${metrics}${extraSeason}</div>`;
+}
+
 function openPlayerDetailsModal(playerId) {
   if (!playerId) return;
   modal('<div class="muted" style="padding:18px 8px;text-align:center">⏳ Загрузка подробной статистики игрока…</div>', async (mEl, close) => {
@@ -967,7 +989,7 @@ function openPlayerDetailsModal(playerId) {
               ${p.teamLogo ? `<img class="t-logo sm" src="${p.teamLogo}" alt="" style="width:20px;height:20px">` : ''}
               <b>${e(p.currentTeamName || p.team || 'Свободный агент')}</b>
               ${p.currentCompName ? `<span class="muted">(${e(p.currentCompName)})</span>` : ''}
-              ${p.loanFrom ? `<span class="tag sm" style="background:#e0f2fe;color:#0369a1">Аренда из ${e(p.loanFrom)}${p.loanUntil ? ` до ${e(p.loanUntil)}` : ''}</span>` : ''}
+              ${p.loanFrom ? `<span class="tag sm" style="background:#e0f2fe;color:#0369a1">Аренда из ${e(p.loanFrom)}${p.loanUntilText || p.loanUntil ? ` до ${e(p.loanUntilText || p.loanUntil)}` : ''}</span>` : ''}
               <span>·</span>
               <span>${p.age ? `${p.age} лет` : 'Возраст не указан'}${p.born ? ` (${e(p.born)})` : ''}</span>
               <span>·</span>
@@ -978,6 +1000,16 @@ function openPlayerDetailsModal(playerId) {
         </div>
 
         ${moodHtml}
+
+        ${(p.loanFrom && data.loanClubTotals) ? `
+          <div style="margin:0 0 12px;padding:9px 12px;border-radius:8px;background:#f0f9ff;border:1px solid #bae6fd;color:#0c4a6e;font-size:12.5px">
+            🔄 <b>Статистика в аренде (${e(data.loanClubName || p.currentTeamName || 'клуб аренды')}):</b>
+            ${grp === 'gk'
+              ? `И: <b>${data.loanClubTotals.games || 0}</b> (${data.loanClubTotals.minutes || 0}') · Сейвы: <b>${data.loanClubTotals.saves || 0}</b> · Сух: <b>${data.loanClubTotals.cleanSheets || 0}</b> · Проп: <b>${data.loanClubTotals.conceded || 0}</b>`
+              : `И: <b>${data.loanClubTotals.games || 0}</b> (${data.loanClubTotals.minutes || 0}') · Голы: <b>${data.loanClubTotals.goals || 0}</b> · Пас: <b>${data.loanClubTotals.assists || 0}</b> · Г+П: <b>${data.loanClubTotals.ga || 0}</b>`}
+            ${data.loanClubTotals.avgRating != null ? ` · Ср. оценка: <b>★ ${Number(data.loanClubTotals.avgRating).toFixed(2)}</b>` : ''}
+          </div>
+        ` : ''}
 
         <div style="margin-bottom:6px;font-size:12.5px;font-weight:700;color:#475569;text-transform:uppercase;letter-spacing:.03em">
           Статистика сезона ${e(data.season || '')} · ${grp === 'gk' ? 'Вратарь' : (grp === 'def' ? 'Защитник' : (grp === 'fwd' ? 'Нападающий' : 'Полузащитник'))}
@@ -3289,6 +3321,7 @@ const fxRow = (f, showComp = false) => {
   </div>
   <div class="x row" style="justify-content:flex-end;gap:5px">
     ${motBadge}
+    ${(f.isClosedFriendly || f.friendlyPrivacy === 'closed') ? '<span class="tag" title="Закрытый товарищеский матч — транслируется только в боте для команд" style="background:#1e293b;color:#f8fafc;border-color:#334155;font-size:10.5px;font-weight:700">🔒 Закрытый</span>' : ''}
     ${f.neutralField && showComp !== true ? '<span class="tag" style="background:#fef3c7;color:#92400e;border-color:#fde047;font-size:10.5px">нейтральное поле</span>' : ''}
     ${f.groupId && showComp !== true ? `<span class="tag" style="background:#f1f5f9;color:#334155;border-color:#cbd5e1;font-size:11px">Группа ${f.groupId}</span>` : ''}
     ${f.weatherShort ? `<span class="tag weather-pill" title="Погода: ${e(f.weather || '')}" style="background:#f0f9ff;color:#0369a1;border-color:#bae6fd;font-size:11px;font-weight:600">${e(f.weatherShort)}</span>` : ''}
@@ -3825,15 +3858,489 @@ function renderCompTabs(curComp, prefix = 'table') {
   return html;
 }
 
-let CUP_TAB = 'groups';
+let CUP_TAB = 'groups'; // 'groups' | 'regions' | 'playoff' | 'bracket' | 'final'
+let CUP_LAST_LIST_TAB = 'groups';
+let CUP_BRACKET_SCOPE = 'all'; // 'all' | 'rpl' | 'regions'
+
+function renderCupBracketHtml(cupData) {
+  const st = cupData.state || {};
+  const fx = Array.isArray(cupData.fixtures) ? cupData.fixtures : [];
+  const groups = st.rplGroups || {};
+
+  const teamsMap = new Map();
+  const regTeam = (obj) => {
+    if (!obj || !obj.id) return;
+    const prev = teamsMap.get(obj.id) || {};
+    teamsMap.set(obj.id, {
+      id: obj.id,
+      name: obj.name || prev.name || teamName(obj.id),
+      logo: obj.logo || prev.logo || teamLogo(obj.id) || ''
+    });
+  };
+  (S.st?.teams || []).forEach(regTeam);
+  (cupData.teams || []).forEach(regTeam);
+  ['A', 'B', 'C', 'D'].forEach(gid => {
+    (groups[gid]?.table || []).forEach(regTeam);
+  });
+
+  const getTeam = (id) => {
+    if (!id) return null;
+    if (teamsMap.has(id)) return teamsMap.get(id);
+    const n = teamName(id);
+    if (n && n !== '?') {
+      return { id, name: n, logo: teamLogo(id) || '' };
+    }
+    return null;
+  };
+
+  const fmtWhen = (f) => {
+    if (!f) return '';
+    const ti = formatMatchTime(f);
+    if (f.status === 'live') return `LIVE${ti.timeStr ? ' · ' + ti.timeStr : ''}`;
+    if (f.status === 'done') return ti.dateStr || '';
+    return [ti.dateStr, ti.timeStr].filter(Boolean).join(' · ');
+  };
+
+  const singleMatchWinner = (f) => {
+    if (!f || f.status !== 'done') return null;
+    if (f.tech?.winner === 'home') return f.home;
+    if (f.tech?.winner === 'away') return f.away;
+    const hg = Number(f.hg ?? 0);
+    const ag = Number(f.ag ?? 0);
+    if (hg > ag) return f.home;
+    if (ag > hg) return f.away;
+    if (f.pen) {
+      if (f.pen.winner === 'home') return f.home;
+      if (f.pen.winner === 'away') return f.away;
+      if (Number(f.pen.hg ?? 0) > Number(f.pen.ag ?? 0)) return f.home;
+      if (Number(f.pen.ag ?? 0) > Number(f.pen.hg ?? 0)) return f.away;
+    }
+    return null;
+  };
+
+  const groupRowSlot = (gid, posIdx) => {
+    const row = groups[gid]?.table?.[posIdx];
+    const seed = `${gid}${posIdx + 1}`;
+    if (!row) return { team: null, seed, placeholder: `Место ${posIdx + 1} гр. ${gid}` };
+    return { team: getTeam(row.id) || { id: row.id, name: row.name, logo: row.logo || teamLogo(row.id) || '' }, seed, placeholder: `${seed} · ${row.name}` };
+  };
+
+  const pickTieFixtures = (stageFx, tieId, pairIndex, fallbackPairNum) => {
+    const byTie = stageFx.filter(f => f.tieId === tieId);
+    if (byTie.length) {
+      return [...byTie].sort((a, b) => (Number(a.leg) || Number(a.round) || 0) - (Number(b.leg) || Number(b.round) || 0) || String(a.date || '').localeCompare(String(b.date || '')));
+    }
+    if (fallbackPairNum) {
+      const byLbl = stageFx.filter(f => (f.label || '').includes(`Пара ${fallbackPairNum}`));
+      if (byLbl.length) {
+        return [...byLbl].sort((a, b) => (Number(a.leg) || Number(a.round) || 0) - (Number(b.leg) || Number(b.round) || 0) || String(a.date || '').localeCompare(String(b.date || '')));
+      }
+    }
+    const grouped = [];
+    const seenKeys = new Map();
+    const sorted = [...stageFx].sort((a, b) => (Number(a.round) || 0) - (Number(b.round) || 0) || String(a.date || '').localeCompare(String(b.date || '')));
+    for (const f of sorted) {
+      const key = [f.home || '', f.away || ''].sort().join('|');
+      if (!seenKeys.has(key)) {
+        seenKeys.set(key, grouped.length);
+        grouped.push([]);
+      }
+      grouped[seenKeys.get(key)].push(f);
+    }
+    return grouped[pairIndex] || [];
+  };
+
+  const resolveTwoLegTie = (legs, slot1, slot2, stageTitle) => {
+    const sorted = [...(legs || [])].sort((a, b) => (Number(a.leg) || Number(a.round) || 0) - (Number(b.leg) || Number(b.round) || 0) || String(a.date || '').localeCompare(String(b.date || '')));
+    const leg1 = sorted[0] || null;
+    const leg2 = sorted[1] || null;
+    const hasFixtures = sorted.length > 0;
+
+    const t1Id = (leg2 && leg2.home) || (leg1 && leg1.away) || slot1?.team?.id || null;
+    const t2Id = (leg2 && leg2.away) || (leg1 && leg1.home) || slot2?.team?.id || null;
+    const team1 = t1Id ? getTeam(t1Id) : (slot1?.team || null);
+    const team2 = t2Id ? getTeam(t2Id) : (slot2?.team || null);
+
+    let hasAnyScore = false;
+    let agg1 = 0;
+    let agg2 = 0;
+    for (const lf of sorted) {
+      if (lf && (lf.status === 'done' || lf.status === 'live') && lf.hg !== null && lf.hg !== undefined && lf.ag !== null && lf.ag !== undefined) {
+        hasAnyScore = true;
+        if (lf.home === t1Id) agg1 += Number(lf.hg || 0);
+        else if (lf.away === t1Id) agg1 += Number(lf.ag || 0);
+        if (lf.home === t2Id) agg2 += Number(lf.hg || 0);
+        else if (lf.away === t2Id) agg2 += Number(lf.ag || 0);
+      }
+    }
+
+    let winnerId = null;
+    if (leg1 && leg2 && leg1.status === 'done' && leg2.status === 'done') {
+      if (leg2.tech?.winner === 'home') winnerId = leg2.home;
+      else if (leg2.tech?.winner === 'away') winnerId = leg2.away;
+      else if (agg1 > agg2) winnerId = t1Id;
+      else if (agg2 > agg1) winnerId = t2Id;
+      else if (leg2.pen) {
+        if (leg2.pen.winner === 'home') winnerId = leg2.home;
+        else if (leg2.pen.winner === 'away') winnerId = leg2.away;
+        else if (Number(leg2.pen.hg ?? 0) > Number(leg2.pen.ag ?? 0)) winnerId = leg2.home;
+        else if (Number(leg2.pen.ag ?? 0) > Number(leg2.pen.hg ?? 0)) winnerId = leg2.away;
+      }
+    } else if (leg1 && leg1.status === 'done' && leg1.tech?.winner && !leg2) {
+      winnerId = leg1.tech.winner === 'home' ? leg1.home : leg1.away;
+    }
+
+    const legBadge = (lf, num) => {
+      if (!lf) return '';
+      if (lf.status === 'done' || lf.status === 'live') {
+        const s1 = lf.home === t1Id ? lf.hg : lf.ag;
+        const s2 = lf.home === t2Id ? lf.hg : lf.ag;
+        return `${num}-й: ${s1}:${s2}`;
+      }
+      return `${num}-й: ${fmtWhen(lf)}`;
+    };
+
+    const penText = leg2?.pen ? ` · пен. ${leg2.pen.hg}:${leg2.pen.ag}` : '';
+    const isLive = sorted.some(lf => lf?.status === 'live');
+    const isDone = Boolean(winnerId);
+
+    const statusLabel = isLive
+      ? 'LIVE'
+      : (isDone ? 'Завершён' : (hasFixtures ? '2 матча' : 'Прогноз'));
+
+    const footParts = [];
+    if (leg1) footParts.push(legBadge(leg1, 1));
+    if (leg2) footParts.push(legBadge(leg2, 2));
+    const footInfo = hasFixtures
+      ? `${footParts.join(' · ')}${penText}`
+      : 'По итогам группового этапа';
+
+    const links = sorted.length === 2
+      ? `<span style="display:inline-flex;gap:8px"><a href="#/match/${sorted[0].id}">М1</a><a href="#/match/${sorted[1].id}">М2</a></span>`
+      : (sorted[0] ? `<a href="#/match/${sorted[0].id}">Матч →</a>` : '');
+
+    return {
+      title: stageTitle,
+      statusLabel,
+      projected: !hasFixtures,
+      team1,
+      team2,
+      seed1: slot1?.seed || '',
+      seed2: slot2?.seed || '',
+      placeholder1: slot1?.placeholder || 'Ожидается',
+      placeholder2: slot2?.placeholder || 'Ожидается',
+      score1: hasAnyScore ? String(agg1) : '—',
+      score2: hasAnyScore ? String(agg2) : '—',
+      winnerId,
+      footInfo,
+      linksHtml: links
+    };
+  };
+
+  const resolveSingleMatch = (f, slot1, slot2, stageTitle, opts = {}) => {
+    const t1Id = f?.home || slot1?.team?.id || null;
+    const t2Id = f?.away || slot2?.team?.id || null;
+    const team1 = t1Id ? getTeam(t1Id) : (slot1?.team || null);
+    const team2 = t2Id ? getTeam(t2Id) : (slot2?.team || null);
+    const hasScore = f && (f.status === 'done' || f.status === 'live') && f.hg !== null && f.hg !== undefined && f.ag !== null && f.ag !== undefined;
+    const winnerId = singleMatchWinner(f);
+    const isDone = Boolean(winnerId);
+    const isLive = f?.status === 'live';
+
+    const statusLabel = opts.isSuperfinal
+      ? (isLive ? 'LIVE · Лужники' : (isDone ? 'Завершён · Лужники' : 'Лужники · 1 матч'))
+      : (isLive ? 'LIVE' : (isDone ? 'Завершён' : (f ? '1 матч' : 'Прогноз')));
+
+    const penText = f?.pen ? ` · пен. ${f.pen.hg}:${f.pen.ag}` : '';
+    const footInfo = f
+      ? `${fmtWhen(f)}${penText}`
+      : (opts.fallbackNote || 'Ожидается по итогам этапа');
+
+    const linksHtml = f ? `<a href="#/match/${f.id}">${f.status === 'done' ? 'Протокол →' : 'Матч →'}</a>` : '';
+
+    return {
+      title: stageTitle,
+      statusLabel,
+      projected: !f,
+      isSuperfinal: Boolean(opts.isSuperfinal),
+      team1,
+      team2,
+      seed1: slot1?.seed || '',
+      seed2: slot2?.seed || '',
+      placeholder1: slot1?.placeholder || 'Ожидается',
+      placeholder2: slot2?.placeholder || 'Ожидается',
+      score1: hasScore ? String(f.hg) : '—',
+      score2: hasScore ? String(f.ag) : '—',
+      winnerId,
+      footInfo,
+      linksHtml
+    };
+  };
+
+  const renderNode = (node) => {
+    const r1Cls = node.winnerId
+      ? (node.team1 && node.winnerId === node.team1.id ? 'is-win' : 'is-loss')
+      : (!node.team1 ? 'is-tbd' : '');
+    const r2Cls = node.winnerId
+      ? (node.team2 && node.winnerId === node.team2.id ? 'is-win' : 'is-loss')
+      : (!node.team2 ? 'is-tbd' : '');
+
+    const rowHtml = (team, seed, placeholder, score, cls, isWin) => {
+      const clickableAttr = team?.id ? `data-open-team-stats="${e(team.id)}" style="cursor:pointer" title="Статистика клуба ${e(team.name)}"` : '';
+      const logoHtml = team?.logo
+        ? `<img class="cup-node-logo" src="${e(team.logo)}" alt="" loading="lazy" onerror="this.style.display='none'"/>`
+        : '';
+      const seedHtml = seed && !team ? `<span class="cup-node-seed">${e(seed)}</span>` : (seed && node.projected ? `<span class="cup-node-seed">${e(seed)}</span>` : '');
+      const nameTxt = team ? `${isWin ? '✓ ' : ''}${team.name}` : placeholder;
+      return `<div class="cup-node-row ${cls}" ${clickableAttr}>
+        ${logoHtml}
+        ${seedHtml}
+        <span class="cup-node-name">${e(nameTxt)}</span>
+        <span class="cup-node-score">${e(score)}</span>
+      </div>`;
+    };
+
+    const winnerTeam = node.winnerId ? getTeam(node.winnerId) : null;
+    const champBar = node.isSuperfinal && winnerTeam
+      ? `<div class="cup-node-champ">🏆 Обладатель Кубка: ${e(winnerTeam.name)}</div>`
+      : '';
+
+    return `<div class="cup-node${node.projected ? ' is-projected' : ''}${node.isSuperfinal ? ' is-superfinal' : ''}">
+      <div class="cup-node-head">
+        <span>${e(node.title)}</span>
+        <span>${e(node.statusLabel)}</span>
+      </div>
+      ${rowHtml(node.team1, node.seed1, node.placeholder1, node.score1, r1Cls, node.winnerId && node.team1 && node.winnerId === node.team1.id)}
+      ${rowHtml(node.team2, node.seed2, node.placeholder2, node.score2, r2Cls, node.winnerId && node.team2 && node.winnerId === node.team2.id)}
+      <div class="cup-node-foot">
+        <span class="cup-node-name" title="${e(node.footInfo)}">${e(node.footInfo)}</span>
+        ${node.linksHtml || ''}
+      </div>
+      ${champBar}
+    </div>`;
+  };
+
+  // --- Standings projection & RPL Path fixtures ---
+  const rplGroupFx = fx.filter(f => f.cupPath === 'rpl_group');
+  const rplGroupsDone = rplGroupFx.length >= 48 && rplGroupFx.every(f => f.status === 'done');
+
+  const r16Fx = fx.filter(f => f.cupStage === 'rpl_playoff_r16');
+  const qfFx = fx.filter(f => f.cupStage === 'rpl_playoff_qf');
+  const sfFx = fx.filter(f => f.cupStage === 'rpl_playoff_sf');
+
+  const r16Nodes = [
+    resolveTwoLegTie(pickTieFixtures(r16Fx, 'r16_1', 0, 1), groupRowSlot('A', 0), groupRowSlot('B', 1), '1/8 · Пара 1'),
+    resolveTwoLegTie(pickTieFixtures(r16Fx, 'r16_2', 1, 2), groupRowSlot('B', 0), groupRowSlot('A', 1), '1/8 · Пара 2'),
+    resolveTwoLegTie(pickTieFixtures(r16Fx, 'r16_3', 2, 3), groupRowSlot('C', 0), groupRowSlot('D', 1), '1/8 · Пара 3'),
+    resolveTwoLegTie(pickTieFixtures(r16Fx, 'r16_4', 3, 4), groupRowSlot('D', 0), groupRowSlot('C', 1), '1/8 · Пара 4')
+  ];
+
+  const slotFromWinner = (winnerId, fallbackText) => {
+    const team = winnerId ? getTeam(winnerId) : null;
+    return { team, seed: '', placeholder: fallbackText };
+  };
+
+  const qfNodes = [
+    resolveTwoLegTie(
+      pickTieFixtures(qfFx, 'qf_1', 0, 1),
+      slotFromWinner(r16Nodes[0].winnerId, 'Победитель 1/8 (1)'),
+      slotFromWinner(r16Nodes[1].winnerId, 'Победитель 1/8 (2)'),
+      '1/4 · Пара 1'
+    ),
+    resolveTwoLegTie(
+      pickTieFixtures(qfFx, 'qf_2', 1, 2),
+      slotFromWinner(r16Nodes[2].winnerId, 'Победитель 1/8 (3)'),
+      slotFromWinner(r16Nodes[3].winnerId, 'Победитель 1/8 (4)'),
+      '1/4 · Пара 2'
+    )
+  ];
+
+  const rplFinalNode = resolveTwoLegTie(
+    pickTieFixtures(sfFx, 'sf_1', 0, null),
+    slotFromWinner(qfNodes[0].winnerId, 'Победитель 1/4 (1)'),
+    slotFromWinner(qfNodes[1].winnerId, 'Победитель 1/4 (2)'),
+    'Финал Пути РПЛ'
+  );
+
+  // --- Regions Path Qualifying & Playoff ---
+  const qualFx = fx.filter(f => f.cupPath === 'regions_qual');
+  const r6DoneWinners = qualFx
+    .filter(f => Number(f.qualRound) === 6 && f.status === 'done')
+    .map(singleMatchWinner)
+    .filter(Boolean);
+
+  const regR16Fx = fx.filter(f => f.cupStage === 'regions_r16')
+    .sort((a, b) => (Number(a.pos) || 0) - (Number(b.pos) || 0) || String(a.date || '').localeCompare(String(b.date || '')) || String(a.id || '').localeCompare(String(b.id || '')));
+  const regQfFx = fx.filter(f => f.cupStage === 'regions_qf')
+    .sort((a, b) => (Number(a.pos) || 0) - (Number(b.pos) || 0) || String(a.date || '').localeCompare(String(b.date || '')) || String(a.id || '').localeCompare(String(b.id || '')));
+  const regFinalFx = fx.filter(f => f.cupStage === 'regions_final')
+    .sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')));
+
+  const regThirdSeeds = ['A', 'B', 'C', 'D'].map(gid => groupRowSlot(gid, 2));
+  const regR16Nodes = [0, 1, 2, 3].map(idx => {
+    const r6WinSlot = r6DoneWinners[idx]
+      ? { team: getTeam(r6DoneWinners[idx]), seed: 'Р6', placeholder: 'Победитель 6-го раунда' }
+      : { team: null, seed: 'Р6', placeholder: `Победитель 6-го раунда (${idx + 1})` };
+    return resolveSingleMatch(
+      regR16Fx[idx] || null,
+      r6WinSlot,
+      regThirdSeeds[idx],
+      `1/8 Регионов · ${idx + 1}`,
+      { fallbackNote: 'Победитель Р6 против 3-го места гр. ' + ['A', 'B', 'C', 'D'][idx] }
+    );
+  });
+
+  const regQfNodes = [
+    resolveSingleMatch(
+      regQfFx[0] || null,
+      slotFromWinner(regR16Nodes[0].winnerId, 'Победитель 1/8 (1)'),
+      slotFromWinner(regR16Nodes[1].winnerId, 'Победитель 1/8 (2)'),
+      '1/4 Регионов · 1'
+    ),
+    resolveSingleMatch(
+      regQfFx[1] || null,
+      slotFromWinner(regR16Nodes[2].winnerId, 'Победитель 1/8 (3)'),
+      slotFromWinner(regR16Nodes[3].winnerId, 'Победитель 1/8 (4)'),
+      '1/4 Регионов · 2'
+    )
+  ];
+
+  const regFinalNode = resolveSingleMatch(
+    regFinalFx[0] || null,
+    slotFromWinner(regQfNodes[0].winnerId, 'Победитель 1/4 (1)'),
+    slotFromWinner(regQfNodes[1].winnerId, 'Победитель 1/4 (2)'),
+    'Финал Пути регионов'
+  );
+
+  // --- Superfinal ---
+  const superFx = fx.find(f => f.cupStage === 'superfinal' || f.cupPath === 'superfinal' || (f.label || '').includes('Суперфинал')) || null;
+  const superFinalNode = resolveSingleMatch(
+    superFx,
+    slotFromWinner(rplFinalNode.winnerId, 'Победитель Пути РПЛ'),
+    slotFromWinner(regFinalNode.winnerId, 'Победитель Пути регионов'),
+    'Суперфинал Кубка',
+    { isSuperfinal: true, fallbackNote: st.finalDate ? `${fmtD(st.finalDate)} · Лужники` : '6 июня · БСА «Лужники»' }
+  );
+
+  const showRpl = CUP_BRACKET_SCOPE !== 'regions';
+  const showReg = CUP_BRACKET_SCOPE !== 'rpl';
+
+  const renderTreeColumns = (r16List, qfList, finNode, pathTitle, pathSub, colLabels) => `
+    <div class="cup-br-path-block">
+      <div class="cup-br-path-title">
+        <span>${pathTitle}</span>
+        <span class="cup-br-path-sub">${pathSub}</span>
+      </div>
+      <div class="cup-br-cols-head">
+        ${colLabels.map(lbl => `<div class="cup-br-col-label">${e(lbl)}</div>`).join('')}
+      </div>
+      <div class="cup-br-tree">
+        <div class="cup-br-round">
+          <div class="cup-br-pair">
+            <div class="cup-br-slot">${renderNode(r16List[0])}</div>
+            <div class="cup-br-slot">${renderNode(r16List[1])}</div>
+          </div>
+          <div class="cup-br-pair">
+            <div class="cup-br-slot">${renderNode(r16List[2])}</div>
+            <div class="cup-br-slot">${renderNode(r16List[3])}</div>
+          </div>
+        </div>
+        <div class="cup-br-round">
+          <div class="cup-br-pair">
+            <div class="cup-br-slot">${renderNode(qfList[0])}</div>
+            <div class="cup-br-slot">${renderNode(qfList[1])}</div>
+          </div>
+        </div>
+        <div class="cup-br-round">
+          <div class="cup-br-single-col">
+            <div class="cup-br-slot">${renderNode(finNode)}</div>
+          </div>
+        </div>
+      </div>
+    </div>`;
+
+  // --- Qualifying rounds 1..6 ---
+  let qualHtml = '';
+  if (showReg && qualFx.length) {
+    const qualRoundsMap = new Map();
+    for (const f of qualFx) {
+      const qr = Number(f.qualRound) || 0;
+      const key = qr > 0 ? `r_${qr}` : (f.label || 'Отборочный раунд');
+      if (!qualRoundsMap.has(key)) {
+        qualRoundsMap.set(key, { order: qr || 99, title: qr > 0 ? `${qr}-й раунд` : (f.label || 'Раунд'), matches: [] });
+      }
+      qualRoundsMap.get(key).matches.push(f);
+    }
+    const qualCols = [...qualRoundsMap.values()].sort((a, b) => a.order - b.order);
+    qualHtml = `
+    <div class="cup-qual-section">
+      <div class="cup-br-path-title" style="margin-bottom:10px">
+        <span>🌍 Отборочные раунды Пути регионов</span>
+        <span class="cup-br-path-sub">На вылет · 1 матч (раунды 1–6 выводят 4 клуба в весеннюю 1/8 финала)</span>
+      </div>
+      <div class="cup-qual-grid">
+        ${qualCols.map(col => {
+          const sortedM = [...col.matches].sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')) || String(a.id || '').localeCompare(String(b.id || '')));
+          return `<div class="cup-qual-col">
+            <div class="cup-qual-col-head">
+              <span>${e(col.title)}</span>
+              <span class="muted" style="font-weight:500">${sortedM.length} м.</span>
+            </div>
+            ${sortedM.map(mf => renderNode(resolveSingleMatch(mf, null, null, col.title))).join('')}
+          </div>`;
+        }).join('')}
+      </div>
+    </div>`;
+  }
+
+  const stageNote = r16Fx.length
+    ? 'Весенний плей-офф сформирован · пунктиром отмечены незавершённые пары'
+    : (rplGroupsDone
+        ? 'Групповой этап завершён · пары готовы к старту весеннего плей-офф'
+        : 'Предварительный посев по текущим таблицам групп A–D (обновляется после каждого тура)');
+
+  return `
+  <div class="panel" style="margin-top:12px">
+    <div class="cup-br-toolbar">
+      <div class="cup-br-scope" role="group" aria-label="Путь турнира">
+        <button type="button" class="${CUP_BRACKET_SCOPE === 'all' ? 'on' : ''}" data-cup-bscope="all">Вся сетка</button>
+        <button type="button" class="${CUP_BRACKET_SCOPE === 'rpl' ? 'on' : ''}" data-cup-bscope="rpl">🏆 Путь РПЛ</button>
+        <button type="button" class="${CUP_BRACKET_SCOPE === 'regions' ? 'on' : ''}" data-cup-bscope="regions">🌍 Путь регионов</button>
+      </div>
+      <div class="cup-br-meta">
+        <span>${e(stageNote)}</span>
+      </div>
+    </div>
+
+    <div class="cup-br-scroll">
+      <div class="cup-br-board">
+        <div class="cup-br-paths">
+          ${showRpl ? renderTreeColumns(r16Nodes, qfNodes, rplFinalNode, '🏆 Путь РПЛ', 'Двухматчевые противостояния (1-й + ответный)', ['1/8 финала', '1/4 финала', 'Финал Пути РПЛ']) : ''}
+          ${showReg ? renderTreeColumns(regR16Nodes, regQfNodes, regFinalNode, '🌍 Путь регионов', 'Плей-офф на вылет (1 матч)', ['1/8 финала', '1/4 финала', 'Финал Пути регионов']) : ''}
+        </div>
+        <div class="cup-br-convergence">
+          <div class="cup-br-fork ${CUP_BRACKET_SCOPE === 'all' ? 'dual' : 'single'}"></div>
+          <div class="cup-br-final-col">
+            <div class="cup-br-col-label" style="margin-bottom:8px">👑 Суперфинал</div>
+            ${renderNode(superFinalNode)}
+          </div>
+        </div>
+      </div>
+    </div>
+    ${qualHtml}
+  </div>`;
+}
 
 function renderCupView(cupData) {
   const st = cupData.state || {};
   const fx = Array.isArray(cupData.fixtures) ? cupData.fixtures : [];
   const groups = st.rplGroups || {};
+  const isBracket = CUP_TAB === 'bracket';
 
   let body = '';
-  if (CUP_TAB === 'groups') {
+  if (isBracket) {
+    body = renderCupBracketHtml(cupData);
+  } else if (CUP_TAB === 'groups') {
     const hasGroups = ['A', 'B', 'C', 'D'].some(gid => groups[gid] && (groups[gid].table?.length || groups[gid].teams?.length));
     body = hasGroups ? `
     <div class="cup-groups-grid">
@@ -3873,7 +4380,7 @@ function renderCupView(cupData) {
                   const tLogo = teamLogo(r.id);
                   return `<tr class="${zcls}">
                     <td class="l">
-                      <div class="t-cell">
+                      <div class="t-cell team-clickable" data-open-team-stats="${e(r.id)}" style="cursor:pointer">
                         <span class="pos">${r.pos}</span>
                         ${tLogo ? `<img class="t-logo" src="${tLogo}" alt=""/>` : ''}
                         <span>${e(r.name)}</span>
@@ -3913,7 +4420,10 @@ function renderCupView(cupData) {
     const playFx = fx.filter(f => f.cupPath === 'rpl_playoff' || f.cupPath === 'regions_playoff' || ['r16', 'qf', 'sf', 'playoff'].includes(f.cupInfo?.stage) || (f.label || '').includes('1/8') || (f.label || '').includes('1/4') || (f.label || '').includes('1/2') || (f.label || '').includes('Финал Пути'));
     body = `
     <div class="panel">
-      <h3>Матчи плей-офф</h3>
+      <div class="row sp" style="margin-bottom:10px;gap:8px;flex-wrap:wrap">
+        <h3 style="margin:0">Матчи плей-офф</h3>
+        <button type="button" class="btn alt sm" data-cup-view="bracket">🌳 Открыть турнирную сетку</button>
+      </div>
       ${playFx.length ? playFx.map(fxRow).join('') : '<div class="empty">Матчи весеннего плей-офф стартуют после завершения группового этапа и 6 раундов Пути регионов.</div>'}
     </div>`;
   } else if (CUP_TAB === 'final') {
@@ -3931,13 +4441,19 @@ function renderCupView(cupData) {
   }
 
   return `
-  <div class="tabs cup-tabs" style="margin-top:12px">
-    ${[
-      ['groups', '🏆 Путь РПЛ'],
-      ['regions', '🌍 Путь регионов'],
-      ['playoff', '⚔️ Плей-офф'],
-      ['final', '👑 Финал']
-    ].map(([id, title]) => `<button class="${CUP_TAB === id ? 'on' : ''}" data-cup-tab="${id}">${title}</button>`).join('')}
+  <div class="cup-tabs-bar">
+    <div class="tabs cup-tabs">
+      ${[
+        ['groups', '🏆 Путь РПЛ'],
+        ['regions', '🌍 Путь регионов'],
+        ['playoff', '⚔️ Плей-офф'],
+        ['final', '👑 Финал']
+      ].map(([id, title]) => `<button type="button" class="${!isBracket && CUP_TAB === id ? 'on' : ''}" data-cup-tab="${id}">${title}</button>`).join('')}
+    </div>
+    <div class="cup-view-switch" role="group" aria-label="Режим отображения Кубка">
+      <button type="button" class="${!isBracket ? 'on' : ''}" data-cup-view="list">📋 Таблицы и матчи</button>
+      <button type="button" class="${isBracket ? 'on' : ''}" data-cup-view="bracket">🌳 Турнирная сетка</button>
+    </div>
   </div>
   ${body}`;
 }
@@ -4128,7 +4644,22 @@ async function pgTable(app, comp = 'rpl') {
     ${renderCupView(cupData)}`;
 
     app.querySelectorAll('[data-cup-tab]').forEach(b => b.onclick = () => {
+      CUP_LAST_LIST_TAB = b.dataset.cupTab;
       CUP_TAB = b.dataset.cupTab;
+      pgTable(app, 'cup');
+    });
+    app.querySelectorAll('[data-cup-view]').forEach(b => b.onclick = () => {
+      const next = b.dataset.cupView;
+      if (next === 'bracket') {
+        if (CUP_TAB !== 'bracket') CUP_LAST_LIST_TAB = CUP_TAB;
+        CUP_TAB = 'bracket';
+      } else {
+        CUP_TAB = CUP_LAST_LIST_TAB || 'groups';
+      }
+      pgTable(app, 'cup');
+    });
+    app.querySelectorAll('[data-cup-bscope]').forEach(b => b.onclick = () => {
+      CUP_BRACKET_SCOPE = b.dataset.cupBscope;
       pgTable(app, 'cup');
     });
     app.querySelectorAll('[data-nav]').forEach(b => b.onclick = () => location.hash = '#/table/' + b.dataset.nav);
@@ -4220,6 +4751,7 @@ const SEASON_MONTHS = [
 
 async function pgFixtures(app, comp = 'rpl', round) {
   const rSeq = ROUTE_SEQ;
+  if (comp !== 'cup' && FX_VIEW === 'bracket') FX_VIEW = 'rounds';
   const currentCompObj = (S.st?.comps || []).find(c => c.id === comp);
   const title = currentCompObj?.name || ({ friendly_match: 'Товарищеские матчи', national: 'Сборная России', national_u21: 'Сборная России U21' }[comp]) || 'Расписание';
   const logoUrl = compLogo(comp);
@@ -4227,7 +4759,7 @@ async function pgFixtures(app, comp = 'rpl', round) {
   const infoBadge = comp === 'rpl'
     ? `<div class="muted small" style="margin-bottom:12px;background:var(--soft);padding:8px 12px;border-radius:6px;border:1px solid var(--line)">📅 <b>Календарь РПЛ:</b> без кубка Пути РПЛ на неделе — матчи начинаются с пятницы: Пт (1 матч 19:00), Сб (3–4 матча), Вс (3–4 матча); в кубковые недели — Сб (3 матча), Вс (4 матча), Пн (1 матч). Матчи не пересекаются с паузами на сборные и зимним перерывом.</div>`
     : (comp === 'supercup'
-      ? `<div class="muted small" style="margin-bottom:12px;background:#fefce8;padding:8px 12px;border-radius:6px;border:1px solid #fde047;color:#854d0e">🏆 <b>Суперкубок России:</b> официальный матч открытия футбольного сезона за национальный Суперкубок на нейтральном стадионе между Чемпионом России и Обладателем Кубка страны.</div>`
+      ? `<div class="muted small" style="margin-bottom:12px;background:#fefce8;padding:8px 12px;border-radius:6px;border:1px solid #fde047;color:#854d0e">🏆 <b>Суперкубок России:</b> официальный матч открытия футбольного сезона за национальный Суперкубок на нейтральном стадионе между Чемпином России и Обладателем Кубка страны.</div>`
       : (comp === 'cup'
         ? `<div class="muted small" style="margin-bottom:12px;background:var(--soft);padding:8px 12px;border-radius:6px;border:1px solid var(--line)">🏆 <b>FONBET Кубок России:</b> недели Пути регионов и Пути РПЛ строго чередуются через неделю. В Пути РПЛ каждый тур: Вт (2 матча), Ср (4 матча), Чт (2 матча). Плей-офф составляется только после завершения группового этапа.</div>`
         : (comp === 'friendly_match'
@@ -4240,6 +4772,7 @@ async function pgFixtures(app, comp = 'rpl', round) {
   <div class="row sp" style="margin-bottom:12px;align-items:center;flex-wrap:wrap;gap:8px">
     <div class="tabs" style="margin:0">
       <button class="${FX_VIEW === 'rounds' ? 'on' : ''}" data-fxv="rounds">📋 По турам</button>
+      ${comp === 'cup' ? `<button class="${FX_VIEW === 'bracket' ? 'on' : ''}" data-fxv="bracket">🌳 Турнирная сетка</button>` : ''}
       <button class="${FX_VIEW === 'calendar' ? 'on' : ''}" data-fxv="calendar">🗓️ Календарик событий</button>
     </div>
     <div class="row" style="gap:8px;align-items:center;flex-wrap:wrap">
@@ -4256,6 +4789,44 @@ async function pgFixtures(app, comp = 'rpl', round) {
       ` : ''}
     </div>
   </div>`;
+
+  if (comp === 'cup' && FX_VIEW === 'bracket') {
+    const cupData = await api('/cup/structure');
+    if (rSeq !== ROUTE_SEQ || !app.isConnected) return;
+    app.innerHTML = `
+    <div class="comp-banner">
+      <img src="${logoUrl}" alt="${e(title)}" class="comp-banner-logo" onerror="this.style.display='none'"/>
+      <div>
+        <h1 class="comp-banner-title">${e(title)} · Турнирная сетка</h1>
+        <div class="comp-banner-sub">${e(currentCompObj?.level || 'Сезон ' + (S.st?.season || '2026/27'))}</div>
+      </div>
+    </div>
+    ${viewSwitcher}
+    ${renderCompTabs(comp, 'fixtures')}
+    ${infoBadge}
+    ${renderCupBracketHtml(cupData)}`;
+
+    app.querySelectorAll('[data-fxv]').forEach(b => b.onclick = () => {
+      FX_VIEW = b.dataset.fxv;
+      pgFixtures(app, comp);
+    });
+    app.querySelectorAll('[data-nav]').forEach(b => b.onclick = () => location.hash = '#/fixtures/' + b.dataset.nav);
+    app.querySelectorAll('[data-cup-bscope]').forEach(b => b.onclick = () => {
+      CUP_BRACKET_SCOPE = b.dataset.cupBscope;
+      pgFixtures(app, 'cup');
+    });
+    app.querySelectorAll('[data-tmode]').forEach(b => b.onclick = () => {
+      TIME_MODE = b.dataset.tmode;
+      localStorage.setItem('rpl_time_mode', TIME_MODE);
+      pgFixtures(app, comp, round);
+    });
+    app.querySelectorAll('[data-tz]').forEach(b => b.onclick = () => {
+      TIME_ZONE_MODE = b.dataset.tz;
+      localStorage.setItem('rpl_tz_mode', TIME_ZONE_MODE);
+      pgFixtures(app, comp, round);
+    });
+    return;
+  }
 
   if (FX_VIEW === 'calendar') {
     const [allRawResp, ntData, ntU21Data] = await Promise.all([
@@ -4851,6 +5422,9 @@ function drawMatch(app, id) {
   const tbHdrHtml = (tbHdr && (f.comp === 'friendly_match' || f.comp === 'friendly' || f.comp === 'intra_squad' || f.intraSquad || tbHdr.isCustom) && tbHdr.mode !== 'none')
     ? ` · <span class="tag" style="background:#fefce8;color:#854d0e;border-color:#fde047;font-weight:700">⚖️ ${e(tbHdr.shortLabel)}</span>`
     : '';
+  const closedHdrHtml = (f.isClosedFriendly || f.friendlyPrivacy === 'closed')
+    ? ` · <span class="tag" style="background:#1e293b;color:#f8fafc;border-color:#475569;font-weight:700" title="Транслируется только в боте для команд-участниц">🔒 Закрытый формат (только в боте)</span>`
+    : '';
 
   const isMot = !!(c?.isMatchOfTheTour || f.isMatchOfTheTour);
   const motReason = c?.matchOfTheTourReason || f.matchOfTheTourReason || '';
@@ -4862,7 +5436,7 @@ function drawMatch(app, id) {
     <span class="muted small">${e(c ? c.comp + (c.roundLabel ? ' · ' + c.roundLabel : '') : f.label)}</span>
   </div>
   <div class="score">
-  <div class="meta">${isMot ? `<span class="tag mot" style="margin-right:6px;vertical-align:middle">⭐ МАТЧ ТУРА</span>` : ''}${e(c ? c.comp + ', ' + c.roundLabel : f.label)}${(c && c.stadium) || f.stadium ? ` · <button type="button" data-open-stadium="${e(c?.stadiumId || f.stadiumId || f.home)}" title="Открыть паспорт стадиона" style="background:rgba(255,255,255,0.12);border:1px solid rgba(255,255,255,0.22);border-radius:5px;padding:1px 7px;color:inherit;cursor:pointer;font-size:inherit">🏟 ${e((c && c.stadium) || f.stadium)}</button>` : ''}${f.neutralField ? ' · <span class="tag" style="background:#fef3c7;color:#92400e;border-color:#fde047;font-weight:700">Нейтральное поле</span>' : ''}${mfHdrHtml}${tbHdrHtml}</div>
+  <div class="meta">${isMot ? `<span class="tag mot" style="margin-right:6px;vertical-align:middle">⭐ МАТЧ ТУРА</span>` : ''}${e(c ? c.comp + ', ' + c.roundLabel : f.label)}${(c && c.stadium) || f.stadium ? ` · <button type="button" data-open-stadium="${e(c?.stadiumId || f.stadiumId || f.home)}" title="Открыть паспорт стадиона" style="background:rgba(255,255,255,0.12);border:1px solid rgba(255,255,255,0.22);border-radius:5px;padding:1px 7px;color:inherit;cursor:pointer;font-size:inherit">🏟 ${e((c && c.stadium) || f.stadium)}</button>` : ''}${f.neutralField ? ' · <span class="tag" style="background:#fef3c7;color:#92400e;border-color:#fde047;font-weight:700">Нейтральное поле</span>' : ''}${mfHdrHtml}${tbHdrHtml}${closedHdrHtml}</div>
   <div class="meta" style="font-size:12.5px;color:var(--muted);margin-top:2px;display:flex;align-items:center;justify-content:center;gap:6px;flex-wrap:wrap">
     <span>🎮 Игровое: <b>${fmtD(f.gameDate || f.date)} ${f.gameTime || f.time || ''}</b></span> · 
     <span>⏰ Реальное: <b>${fmtD(f.realDate || f.date)} ${f.realTime ? f.realTime + ' МСК' : ''}</b></span>
@@ -7942,9 +8516,10 @@ async function renderTeamStatsView(container, teamId, opts = {}) {
                 <tr style="${p.m > 0 ? '' : 'opacity:0.65'}">
                   <td class="pos">${idx + 1}</td>
                   <td class="l">
-                    <div style="display:flex;align-items:center;gap:8px">
+                    <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
                       ${p.number ? `<span class="muted small" style="min-width:18px;font-weight:700">#${p.number}</span>` : ''}
-                      <b style="color:var(--ink)">${e(p.name)}</b>
+                      <a href="javascript:void(0)" data-player-stats="${e(p.pid)}" style="color:var(--ink);font-weight:700">${e(p.name)}</a>
+                      ${p.loanFrom ? `<span class="tag sm" style="background:#e0f2fe;color:#0369a1;font-size:10px" title="Аренда из ${e(p.loanFrom)}">🔄 аренда</span>` : ''}
                       ${!p.inSquad ? `<span class="tag sm" style="background:#fee2e2;color:#991b1b;font-size:10px">ушел из клуба</span>` : ''}
                     </div>
                   </td>
@@ -7972,6 +8547,66 @@ async function renderTeamStatsView(container, teamId, opts = {}) {
           </table>
         </div>
       </div>
+
+      ${Array.isArray(data.loanedOutPlayers) && data.loanedOutPlayers.length ? `
+        <div class="panel" style="margin-top:16px">
+          <div class="row sp" style="margin-bottom:10px;flex-wrap:wrap;gap:8px">
+            <div>
+              <h3 style="margin:0;font-size:16px">📤 Игроки в аренде в других клубах (${data.loanedOutPlayers.length})</h3>
+              <span class="muted small">Статистика игроков клуба, выступающих в аренде в сезоне ${e(data.activeSeason || '')}</span>
+            </div>
+          </div>
+          <div class="wrap" style="overflow-x:auto">
+            <table class="ts-table" style="width:100%;font-size:13px">
+              <thead>
+                <tr>
+                  <th class="l">Игрок</th>
+                  <th>Поз</th>
+                  <th class="l">Клуб аренды</th>
+                  <th>И (Ст/З)</th>
+                  <th>Мин</th>
+                  <th>Ср. рейт</th>
+                  <th style="color:#16a34a">Г</th>
+                  <th style="color:#0284c7">А</th>
+                  <th style="color:#7c3aed">Г+П</th>
+                  <th>Сейвы</th>
+                  <th>СМ</th>
+                  <th>ЖК/КК</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${data.loanedOutPlayers.map(lp => {
+                  const st = (lp.loanClubStats && lp.loanClubStats.games > 0) ? lp.loanClubStats : (lp.seasonStats || {});
+                  const ss = lp.seasonStats || {};
+                  const ar = st.avgRating != null && Number.isFinite(Number(st.avgRating)) ? Number(st.avgRating) : null;
+                  const arStyle = ar !== null ? (ar >= 8.0 ? 'background:#ffd700;color:#3f2e00' : (ar >= 7.0 ? 'background:#e3f4e8;color:#0d5929' : (ar < 6.0 ? 'background:#ffebee;color:#b71c1c' : 'background:var(--soft)'))) : 'background:var(--soft);color:var(--muted)';
+                  const hasSeasonExtra = lp.loanClubStats && ss.games > (lp.loanClubStats.games || 0);
+                  return `<tr>
+                    <td class="l">
+                      <a href="javascript:void(0)" data-player-stats="${e(lp.pid || lp.id)}" style="color:var(--ink);font-weight:700">${e(lp.name)}</a>
+                      ${hasSeasonExtra ? `<div class="muted" style="font-size:11px">Всего за сезон: ${ss.games} игр</div>` : ''}
+                    </td>
+                    <td>${clientPosBadgeHtml(lp)}</td>
+                    <td class="l">
+                      <b>${e(lp.loanedTo || 'Другой клуб')}</b>
+                      ${lp.loanUntilText ? `<div class="muted" style="font-size:11px">до ${e(lp.loanUntilText)}</div>` : ''}
+                    </td>
+                    <td><b>${st.games || 0}</b> <span class="muted small">(${st.starts || 0}/${st.subIns || 0})</span></td>
+                    <td><b>${st.minutes || 0}</b></td>
+                    <td><span class="tag sm" style="font-weight:700;${arStyle}">${ar !== null ? ar.toFixed(2) : '—'}</span></td>
+                    <td style="font-weight:700;color:#16a34a">${st.goals || 0}</td>
+                    <td style="font-weight:700;color:#0284c7">${st.assists || 0}</td>
+                    <td style="font-weight:800;color:#7c3aed">${st.ga || 0}</td>
+                    <td>${lp.pos === 'ВР' ? `<b>${st.saves || 0}</b>` : '—'}</td>
+                    <td>${(lp.pos === 'ВР' || ['ЦЗ','ЛЗ','ПЗ'].includes(lp.pos)) ? (st.cleanSheets || 0) : '—'}</td>
+                    <td class="small">${st.yc || 0}${st.rc ? ` / <span style="color:#dc2626">${st.rc}</span>` : ''}</td>
+                  </tr>`;
+                }).join('')}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      ` : ''}
     </div>
   `;
 
@@ -8401,7 +9036,7 @@ async function pgClub(app) {
           : `<span class="tag sm" style="background:#f1f5f9;color:#475569;border-color:#cbd5e1">срок не указан</span>`}
         ${cleanTerm ? `<span class="muted">(${e(cleanTerm)})</span>` : ''}
         ${isAdmin ? `<button type="button" class="btn alt sm" data-edit-loan="${p.id}" style="padding:1px 7px;font-size:11px;min-height:0;border-color:#7dd3fc;color:#0369a1;background:#fff" title="Изменить срок или условия аренды">✏️ Срок</button>` : ''}
-      </div>`;
+      </div>${formatClientLoanStatsHtml(p)}`;
     };
 
     const renderPlayerRow = (p, mode) => {
@@ -8574,19 +9209,23 @@ async function pgClub(app) {
               const untilTxt = p.loanUntil ? fmtRuDate(p.loanUntil) : (p.loanUntilText || '');
               const gd = getGameDate();
               const isExp = !!(p.loanUntil && gd && p.loanUntil < gd);
-              return `<div class="row sp" style="padding:7px 10px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;flex-wrap:wrap;gap:6px">
-                <div class="row" style="gap:6px;align-items:center;flex-wrap:wrap">
-                  ${clientPosBadgeHtml(p)}
-                  <b>${e(p.name)}</b>
-                  <span class="muted small">→ в клубе <b>${e(p.loanedTo || 'Другой клуб')}</b></span>
+              return `<div style="padding:8px 10px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px">
+                <div class="row sp" style="flex-wrap:wrap;gap:6px">
+                  <div class="row" style="gap:6px;align-items:center;flex-wrap:wrap">
+                    ${clientPosBadgeHtml(p)}
+                    <a href="javascript:void(0)" data-player-stats="${e(p.id)}" style="color:inherit;font-weight:700">${e(p.name)}</a>
+                    <span class="muted small">→ в клубе <b>${e(p.loanedTo || 'Другой клуб')}</b></span>
+                  </div>
+                  <div class="row" style="gap:6px;align-items:center;flex-wrap:wrap">
+                    ${untilTxt
+                      ? `<span class="tag sm" style="${isExp ? 'background:#fef2f2;color:#b91c1c;border-color:#fca5a5' : 'background:#e0f2fe;color:#0369a1;border-color:#7dd3fc'};font-weight:700">🔄 Аренда до ${e(untilTxt)}${isExp ? ' (истекла)' : ''}</span>`
+                      : `<span class="tag sm" style="background:#f1f5f9;color:#475569">🔄 В аренде</span>`}
+                    ${(p.mandatoryBuyoutOnRplRetention || p.mandatoryBuyout) ? `<span class="tag sm" style="background:#fef3c7;color:#92400e">🛡️ Выкуп ${e(p.buyoutFee || '€8.0M')}</span>` : ''}
+                    <button type="button" class="btn alt sm" data-player-stats="${e(p.id)}" style="padding:2px 7px;font-size:11px;min-height:0">📊 Статистика</button>
+                    ${isAdmin ? `<button type="button" class="btn alt sm" data-edit-loan="${p.id}" style="padding:2px 7px;font-size:11px;min-height:0;border-color:#7dd3fc;color:#0369a1;background:#fff">✏️ Срок</button>` : ''}
+                  </div>
                 </div>
-                <div class="row" style="gap:6px;align-items:center;flex-wrap:wrap">
-                  ${untilTxt
-                    ? `<span class="tag sm" style="${isExp ? 'background:#fef2f2;color:#b91c1c;border-color:#fca5a5' : 'background:#e0f2fe;color:#0369a1;border-color:#7dd3fc'};font-weight:700">🔄 Аренда до ${e(untilTxt)}${isExp ? ' (истекла)' : ''}</span>`
-                    : `<span class="tag sm" style="background:#f1f5f9;color:#475569">🔄 В аренде</span>`}
-                  ${(p.mandatoryBuyoutOnRplRetention || p.mandatoryBuyout) ? `<span class="tag sm" style="background:#fef3c7;color:#92400e">🛡️ Выкуп ${e(p.buyoutFee || '€8.0M')}</span>` : ''}
-                  ${isAdmin ? `<button type="button" class="btn alt sm" data-edit-loan="${p.id}" style="padding:2px 7px;font-size:11px;min-height:0;border-color:#7dd3fc;color:#0369a1;background:#fff">✏️ Срок</button>` : ''}
-                </div>
+                ${formatClientLoanStatsHtml(p, { scopeLabel: p.loanClubStats && p.loanClubStats.games > 0 ? `В ${p.loanedTo || 'аренде'}` : 'За сезон' })}
               </div>`;
             }).join('')}
           </div>
@@ -9821,7 +10460,12 @@ async function pgClub(app) {
       <div class="panel" style="margin-top:10px">
         <div class="row sp" style="flex-wrap:wrap;gap:8px">
           <b>${e(r.clubName)} — ${e(r.opponentName)}</b>
-          <span class="tag" style="background:${(stT[r.status] || stT.pending)[1]};font-weight:700">${(stT[r.status] || stT.pending)[0]}</span>
+          <div class="row" style="gap:6px;flex-wrap:wrap">
+            ${(r.isClosedFriendly || r.friendlyPrivacy === 'closed')
+              ? '<span class="tag sm" style="background:#1e293b;color:#f8fafc;border-color:#334155;font-weight:700">🔒 Закрытый (только в боте)</span>'
+              : '<span class="tag sm" style="background:#ecfdf5;color:#065f46;border-color:#a7f3d0">🔓 Открытый (в канал)</span>'}
+            <span class="tag" style="background:${(stT[r.status] || stT.pending)[1]};font-weight:700">${(stT[r.status] || stT.pending)[0]}</span>
+          </div>
         </div>
         <div class="muted small" style="margin:4px 0">
           🎮 <b>Игровое:</b> ${e(r.gameDate || r.date)} ${e(r.gameTime || r.time)} · 
@@ -9969,7 +10613,12 @@ async function pgClub(app) {
         <p class="muted small" style="margin:4px 0 0">Клубы РПЛ приглашают вас сыграть в паузу на сборные. Матч состоится, если согласятся и вы, и администратор. Перерыв между показами рекламы — 2 мин.</p>
         ${fr.incoming.length ? fr.incoming.map(r => `
           <div class="panel" style="margin-top:10px;border:1.5px solid #bbf7d0;background:#fafdfb">
-            <b>${e(r.clubName)}</b> зовёт вас на товарищеский матч
+            <div class="row sp" style="gap:8px;flex-wrap:wrap">
+              <span><b>${e(r.clubName)}</b> зовёт вас на товарищеский матч</span>
+              ${(r.isClosedFriendly || r.friendlyPrivacy === 'closed')
+                ? '<span class="tag sm" style="background:#1e293b;color:#f8fafc;border-color:#334155;font-weight:700">🔒 Закрытый (только в боте)</span>'
+                : '<span class="tag sm" style="background:#ecfdf5;color:#065f46;border-color:#a7f3d0">🔓 Открытый (в канал)</span>'}
+            </div>
             <div class="small" style="margin:4px 0">
               🎮 <b>Игровое время:</b> ${e(r.gameDate || r.date)} ${e(r.gameTime || r.time)} · 
               ⏰ <b>Настоящее время:</b> ${e(r.realDate || r.date)} ${e(r.realTime || r.time || '19:00')} МСК · 
@@ -12492,8 +13141,16 @@ function renderFriendlyRulesControlsHtml(prefix, opts = {}) {
             </select>
           </label>
         </div>
+        <div style="flex:1.15;min-width:220px">
+          <label class="small" style="display:block">Формат проведения (трансляция)<br>
+            <select id="${prefix}_friendly_privacy" style="width:100%">
+              <option value="open">🔓 Открытый (трансляция в канал)</option>
+              <option value="closed">🔒 Закрытый (только в боте команд)</option>
+            </select>
+          </label>
+        </div>
       </div>
-      <div class="muted small" style="margin-top:6px">💡 В поле условий ниже можно написать любые особые правила (например: «если ничья — доп. время 2 по 10», «без карточек», «без офсайдов», «золотой гол», «пенальти в любом случае») — они учитываются в симуляции.</div>
+      <div class="muted small" style="margin-top:6px">💡 В закрытом формате матч не публикуется в общий Telegram-канал — ход игры, события и итог приходят только в личный бот привязанным участникам команд (удобно для тестирования тактик).</div>
       <div id="${prefix}_rules_preview" class="small" style="margin-top:8px;padding:6px 10px;border-radius:6px;background:#eff6ff;border:1px solid #bfdbfe;color:#1e3a8a"></div>
     </div>
   `;
@@ -12510,6 +13167,7 @@ function readFriendlyRulesPayload(rootEl, prefix) {
   const customMaxSubs = Math.max(0, Math.min(30, Math.round(Number(g(`#${prefix}_sub_max`)?.value ?? 5))));
   const customMaxWindows = Math.max(1, Math.min(30, Math.round(Number(g(`#${prefix}_sub_win`)?.value || 3))));
   const varMode = g(`#${prefix}_var_mode`)?.value || 'off';
+  const friendlyPrivacy = g(`#${prefix}_friendly_privacy`)?.value === 'closed' ? 'closed' : 'open';
   const tieBreakerMode = g(`#${prefix}_tie_breaker`)?.value || 'auto';
   const extraPeriods = Math.max(1, Math.min(2, Math.round(Number(g(`#${prefix}_tb_ep`)?.value || 2) || 2)));
   const extraPeriodMinutes = Math.max(3, Math.min(30, Math.round(Number(g(`#${prefix}_tb_epm`)?.value || 15) || 15)));
@@ -12525,6 +13183,7 @@ function readFriendlyRulesPayload(rootEl, prefix) {
     customMaxWindows: subVal === 'custom' && !winUnlimited ? customMaxWindows : undefined,
     winUnlimited: subVal === 'custom' ? winUnlimited : undefined,
     varMode,
+    friendlyPrivacy,
     tieBreakerMode,
     extraPeriods,
     extraPeriodMinutes,
@@ -12554,6 +13213,7 @@ function bindFriendlyRulesControls(rootEl, prefix, condSelector) {
   const tbGgEl = g(`#${prefix}_tb_gg`);
   const tbKicksEl = g(`#${prefix}_tb_kicks`);
   const varSel = g(`#${prefix}_var_mode`);
+  const privSel = g(`#${prefix}_friendly_privacy`);
   const previewEl = g(`#${prefix}_rules_preview`);
   const condEl = condSelector ? g(condSelector) : null;
   const sync = () => {
@@ -12583,6 +13243,7 @@ function bindFriendlyRulesControls(rootEl, prefix, condSelector) {
         customMaxWindows: payload.customMaxWindows,
         winUnlimited: payload.winUnlimited,
         varMode: payload.varMode,
+        friendlyPrivacy: payload.friendlyPrivacy,
         tieBreakerMode: payload.tieBreakerMode,
         extraPeriods: payload.extraPeriods,
         extraPeriodMinutes: payload.extraPeriodMinutes,
@@ -12597,10 +13258,11 @@ function bindFriendlyRulesControls(rootEl, prefix, condSelector) {
       const rawP = Number(mfPeriodsEl?.value || 2);
       const rawM = Number(mfMinutesEl?.value || 45);
       const cappedNote = (isMfCustom && rawP * rawM > 240) ? ` <span style="color:#b45309">(ограничено до макс. 240 мин)</span>` : '';
-      previewEl.innerHTML = `<b>Итог:</b> ⏱ ${e(mf.label)}${cappedNote} · 🔄 ${e(sr.label)} · ⚖️ ${e(tb.label)} · 📺 ${e(vr.label)}`;
+      const privLbl = payload.friendlyPrivacy === 'closed' ? '🔒 Закрытый (бот команд)' : '🔓 Открытый (в канал)';
+      previewEl.innerHTML = `<b>Итог:</b> ⏱ ${e(mf.label)}${cappedNote} · 🔄 ${e(sr.label)} · ⚖️ ${e(tb.label)} · 📺 ${e(vr.label)} · <b>${privLbl}</b>`;
     }
   };
-  [mfSel, mfPeriodsEl, mfMinutesEl, subSel, subMaxEl, subWinEl, subUnlimEl, winUnlimEl, tbSel, tbEpEl, tbEpmEl, tbGgEl, tbKicksEl, varSel, condEl].forEach(el => {
+  [mfSel, mfPeriodsEl, mfMinutesEl, subSel, subMaxEl, subWinEl, subUnlimEl, winUnlimEl, tbSel, tbEpEl, tbEpmEl, tbGgEl, tbKicksEl, varSel, privSel, condEl].forEach(el => {
     if (!el) return;
     el.addEventListener('change', sync);
     if (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA') el.addEventListener('input', sync);
@@ -17870,7 +18532,7 @@ async function pgAdmin(app) {
         const hasLn = !!(p.loanFrom || p.loanUntil || (p.loanTerm && /аренд/i.test(p.loanTerm)));
         return `<tr>
           <td><b style="color:#1e3a8a">${p.number || p.num || '—'}</b></td>
-          <td class="l"><b>${e(p.name)}</b>${hasLn ? `<div class="small" style="color:${isExp ? '#b91c1c' : '#0369a1'};font-weight:600">🔄 В аренде${p.loanFrom ? ` из ${e(p.loanFrom)}` : ''}${p.loanUntil ? ` до ${e(fmtRuDate(p.loanUntil))}${isExp ? ' (истекла)' : ''}` : ''}</div>` : ''}</td>
+          <td class="l"><a href="javascript:void(0)" data-player-stats="${e(p.id)}" style="color:inherit;font-weight:700">${e(p.name)}</a>${hasLn ? `<div class="small" style="color:${isExp ? '#b91c1c' : '#0369a1'};font-weight:600">🔄 В аренде${p.loanFrom ? ` из ${e(p.loanFrom)}` : ''}${p.loanUntil ? ` до ${e(fmtRuDate(p.loanUntil))}${isExp ? ' (истекла)' : ''}` : ''}</div>${formatClientLoanStatsHtml(p)}` : ''}</td>
           <td>${clientPosBadgeHtml(p)}</td>
           <td>${age(p.born)}${isBday(p.born) ? ' 🎂' : ''}</td>
           <td class="l" style="white-space:nowrap">${legBadge}</td>
@@ -20988,7 +21650,7 @@ async function pgAdmin(app) {
     if (renderSeq !== ADMIN_RENDER_SEQ || !ab.isConnected) return;
     const stT = { approved: '✅ Матч назначен', rejected: '❌ Отклонена', cancelled: '↩ Отозвана', expired: '⌛ Истекла' };
     const appr = (v) => v === 'approved' ? '✅' : v === 'rejected' ? '❌' : v === 'not_required' ? '—' : '⏳';
-    const line = (r) => `<b>${e(r.clubName)} — ${e(r.opponentName)}</b> <span class="muted small">(${e(r.opponentCompName)})</span>
+    const line = (r) => `<div class="row sp" style="gap:8px;flex-wrap:wrap"><span><b>${e(r.clubName)} — ${e(r.opponentName)}</b> <span class="muted small">(${e(r.opponentCompName)})</span></span>${(r.isClosedFriendly || r.friendlyPrivacy === 'closed') ? '<span class="tag sm" style="background:#1e293b;color:#f8fafc;border-color:#334155;font-weight:700">🔒 Закрытый (только в боте)</span>' : '<span class="tag sm" style="background:#ecfdf5;color:#065f46;border-color:#a7f3d0">🔓 Открытый (в канал)</span>'}</div>
 <div class="small" style="margin:4px 0">
   🎮 <b>Игровое:</b> ${e(r.gameDate || r.date)} ${e(r.gameTime || r.time)} · 
   ⏰ <b>Настоящее:</b> ${e(r.realDate || r.date)} ${e(r.realTime || r.time || '19:00')} МСК · 

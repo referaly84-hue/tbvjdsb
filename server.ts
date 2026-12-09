@@ -13778,18 +13778,10 @@ function loanBusyWith(pid, date, tid) {
   }
   return null;
 }
-function loanPoolFor(tid, f) {
-  const out = [];
-  for (const sid of sisterIdsOf(tid)) {
-    for (const p of squadOf(sid)) {
-      out.push({ p, from: sid, available: isAvail(p, f.date, f.comp, tid), busyWith: loanBusyWith(p.id, f.date, tid) });
-    }
-  }
-  return out;
+function loanPoolFor(_tid, _f) {
+  return [];
 }
-function loanFromName(tid, pid) {
-  if (squadOf(tid).some((x) => x.id === pid)) return null;
-  for (const sid of sisterIdsOf(tid)) if (squadOf(sid).some((x) => x.id === pid)) return tn(sid);
+function loanFromName(_tid, _pid) {
   return null;
 }
 function normDiscComp(comp: any): string | null {
@@ -17002,14 +16994,12 @@ function sanitizeLineupForFixture(L: any, tid: string, f: any) {
   if (!L || typeof L !== "object" || !f) return L;
   const unrestricted = !!f.noRestrictions;
   const basePlayers = (isIntraSquad(f) || unrestricted) ? intraSquadClubPlayers(tid) : squadOf(tid);
-  const ownIds = new Set(basePlayers.map((p) => p.id));
-  const loanIds = new Set(loanPoolFor(tid, f).map((x) => x.p.id));
-  const validPool = new Set([...ownIds, ...loanIds]);
+  const validPool = new Set(basePlayers.map((p) => p.id));
   const isPidMatchAvail = (id: string) => {
     if (!id || !validPool.has(id)) return false;
     if (unrestricted) return true;
     const p = player(id);
-    return isAvail(p, f.date, f.comp, tid) && !loanBusyWith(id, f.date, tid);
+    return isAvail(p, f.date, f.comp, tid);
   };
   const rawStarters = Array.isArray(L.starters) ? L.starters : [];
   const rawBench = Array.isArray(L.bench) ? L.bench : [];
@@ -17078,14 +17068,10 @@ function pruneUnavailableFromSavedLineups(targetTid?: string) {
 function fixLineup(L, tid, f, allowLoan = false, excludePids?: Set<string>) {
   const intra = isIntraSquad(f);
   const unrestricted = !!f?.noRestrictions;
-  const picked = /* @__PURE__ */ new Set([...L.starters || [], ...L.bench || []]);
   const ownSq = (intra || unrestricted) ? intraSquadClubPlayers(tid) : squadOf(tid);
   const ownIds = new Set(ownSq.map((p) => p.id));
-  const loaned = (allowLoan || intra || unrestricted)
-    ? loanPoolFor(tid, f).filter((x) => (intra || unrestricted || picked.has(x.p.id)) && !ownIds.has(x.p.id) && (unrestricted || !x.busyWith)).map((x) => x.p)
-    : [];
-  const sq = [...ownSq, ...loaned];
-  const ok = new Set(sq.filter((p) => (unrestricted || (isAvail(p, f.date, f.comp, tid) && !loanBusyWith(p.id, f.date, tid))) && !(excludePids && excludePids.has(p.id))).map((p) => p.id));
+  const sq = ownSq;
+  const ok = new Set(sq.filter((p) => (unrestricted || isAvail(p, f.date, f.comp, tid)) && !(excludePids && excludePids.has(p.id))).map((p) => p.id));
   const F = parseFormation(L.formation);
   const used = /* @__PURE__ */ new Set();
   const starters = [];
@@ -17177,7 +17163,7 @@ function fixLineup(L, tid, f, allowLoan = false, excludePids?: Set<string>) {
   const orderedStarters = slotResult.entries.length === finalStarters.length
     ? slotResult.entries.map((e) => e.pid)
     : finalStarters;
-  const allValidIds = new Set([...ownIds, ...loaned.map((p) => p.id)]);
+  const allValidIds = ownIds;
   const rolesSource = (intra && !L.roles) ? {} : db.tactics?.[tid]?.roles;
   const mergedRoles = { ...normalizeRoles(rolesSource, allValidIds), ...normalizeRoles(L.roles, allValidIds) };
   const plannedSubs = normalizePlannedSubs(L.plannedSubs, orderedStarters, finalBench, { legionLimitOnPitch: limit?.onPitch ?? null, maxSubs: unrestricted ? null : subRules.maxSubs, maxMinute: resolveMatchFormat(f).totalMinutes });
@@ -22289,11 +22275,8 @@ function techProblems(f, tid, side?: "home" | "away") {
   if (!tid || !team(tid)) return out;
   if (!isClubOwned(tid)) return out;
   if (isIntraSquad(f)) {
-    const uniqCount = new Set([
-      ...intraSquadClubPlayers(tid).map((p) => p.id),
-      ...loanPoolFor(tid, f).map((x) => x.p.id)
-    ]).size;
-    if (uniqCount < 22) out.push("недостаточно игроков в клубе для спарринга (нужно минимум 22)");
+    const uniqCount = new Set(intraSquadClubPlayers(tid).map((p) => p.id)).size;
+    if (uniqCount < 22) out.push("недостаточно игроков в команде для спарринга (нужно минимум 22)");
   } else if ((!ntTypeOfTid(tid) && !db.squads[tid]) || squadOf(tid).length < 11) {
     out.push("\u043D\u0435 \u043F\u043E\u0434\u0430\u043D\u0430 \u0437\u0430\u044F\u0432\u043A\u0430");
   }
@@ -31203,7 +31186,6 @@ app.get("/api/club", needClub, (req, res) => {
     const unrestricted = !!f.noRestrictions;
     const intra = isIntraSquad(f);
     const fFatCalc = isAdmin ? computePlayerFatigue(req.tid, f) : null;
-    const lPool = loanPoolFor(req.tid, f);
     const fatigueByPid: Record<string, any> | undefined = isAdmin ? {} : void 0;
     const availByPid: Record<string, { available: boolean; unavailText: string; ycCycle: number }> = {};
     const fCompNorm = normDiscComp(f.comp);
@@ -31216,25 +31198,6 @@ app.get("/api/club", needClub, (req, res) => {
         ycCycle: fCompNorm ? (p.ycByComp?.[fCompNorm] || 0) % 4 : 0
       };
     }
-    const loanMapped = lPool.map((x) => {
-      const lFat = isAdmin ? computePlayerFatigue(x.from, f).forPlayer(x.p.id) : void 0;
-      if (isAdmin && fatigueByPid && lFat) fatigueByPid[x.p.id] = lFat;
-      return {
-        id: x.p.id,
-        name: x.p.name,
-        pos: x.p.pos,
-        born: x.p.born,
-        nation: x.p.nation || "\u0420\u043E\u0441\u0441\u0438\u044F",
-        isLegionnaire: isLegionnaire(x.p),
-        legionStatus: getLegionnaireStatus(x.p),
-        from: x.from,
-        fromName: tn(x.from),
-        available: x.available,
-        unavailText: x.available ? "" : unavailText(x.p, f.date, f.comp, req.tid),
-        busyWith: x.busyWith,
-        ...(isAdmin ? { fatigue: lFat } : {})
-      };
-    });
     const extraRosterPlayers = (intra || unrestricted) ? ro.filter((p) => !regSet.has(p.id)).map((p) => mapClubPlayer(p, f.comp, f.date)) : void 0;
     const clubLockInfo = getFixtureLineupLockInfo(f, Date.now(), req.tid);
     const lockOverrides = {
@@ -31268,7 +31231,7 @@ app.get("/api/club", needClub, (req, res) => {
         autoAway,
         extraRosterPlayers,
         techRisk: [],
-        loanPool: loanMapped,
+        loanPool: [],
         ...(isAdmin ? { fatigueByPid } : {}),
         availByPid,
         opp: sideDisplayName(f, "away"),
@@ -31284,7 +31247,7 @@ app.get("/api/club", needClub, (req, res) => {
       auto: getLineup(f, req.tid),
       ...(extraRosterPlayers ? { extraRosterPlayers } : {}),
       techRisk: isTechDefeatEnabledForFixture(f) ? techProblems(f, req.tid).filter((x) => x !== "\u043D\u0435 \u043F\u043E\u0434\u0430\u043D \u0441\u043E\u0441\u0442\u0430\u0432 \u043D\u0430 \u043C\u0430\u0442\u0447") : [],
-      loanPool: loanMapped,
+      loanPool: [],
       ...(isAdmin ? { fatigueByPid } : {}),
       availByPid,
       opp: tn(f.home === req.tid ? f.away : f.home),
@@ -31292,14 +31255,7 @@ app.get("/api/club", needClub, (req, res) => {
     };
   });
   const refComp = up[0]?.comp || t?.comp || null;
-  const intraPoolAllMap = new Map<string, any>();
-  for (const p of intraSquadClubPlayers(req.tid)) intraPoolAllMap.set(p.id, p);
-  for (const sid of sisterIdsOf(req.tid)) {
-    for (const p of rosterOf(sid)) {
-      if (!intraPoolAllMap.has(p.id)) intraPoolAllMap.set(p.id, p);
-    }
-  }
-  const intraPoolAll = [...intraPoolAllMap.values()];
+  const intraPoolAll = intraSquadClubPlayers(req.tid);
   const intraPoolInfo = {
     total: intraPoolAll.length,
     available: intraPoolAll.filter((p) => isAvail(p, refDate, FRIENDLY_COMP, req.tid)).length,
@@ -33246,13 +33202,12 @@ app.post("/api/club/lineup", needClub, (req, res) => {
   const subRules = resolveMatchSubRules(f);
   if (isIntraSquad(f)) {
     const clubPool = intraSquadClubPlayers(req.tid);
-    const lPool = loanPoolFor(req.tid, f);
-    const sq = new Set<string>([...clubPool.map((p) => p.id), ...lPool.map((x) => x.p.id)]);
+    const sq = new Set<string>(clubPool.map((p) => p.id));
     const availGkCount = unrestricted
       ? 0
       : [...sq].filter((id) => {
           const p = player(id);
-          return p && isAvail(p, f.date, f.comp, req.tid) && !loanBusyWith(id, f.date, req.tid) && playerPositions(p).includes("ВР");
+          return p && isAvail(p, f.date, f.comp, req.tid) && playerPositions(p).includes("ВР");
         }).length;
     const validateIntraSide = (payload: any, sideLbl: string, needGk: boolean) => {
       const st = (Array.isArray(payload?.starters) ? payload.starters : []).filter((id) => sq.has(id));
@@ -33345,8 +33300,7 @@ app.post("/api/club/lineup", needClub, (req, res) => {
     return res.json({ ok: 1, side, slots: L.slots, roles: L.roles, plannedSubs: L.plannedSubs });
   }
   const ownIds = new Set((unrestricted ? intraSquadClubPlayers(req.tid) : squadOf(req.tid)).map((p) => p.id));
-  const loanIds = new Set(loanPoolFor(req.tid, f).map((x) => x.p.id));
-  const sq = /* @__PURE__ */ new Set([...ownIds, ...loanIds]);
+  const sq = ownIds;
   const st = (req.body.starters || []).filter((id) => sq.has(id));
   if (new Set(st).size !== st.length) return fail(res, "\u0418\u0433\u0440\u043E\u043A \u0443\u043A\u0430\u0437\u0430\u043D \u0434\u0432\u0430\u0436\u0434\u044B");
   if (unrestricted) {
@@ -33441,7 +33395,7 @@ app.post("/api/club/roles", needClub, (req, res) => {
       const k = f.id + ":" + req.tid;
       if (db.lineups[k]) {
         const extraIds = f.noRestrictions ? intraSquadClubPlayers(req.tid, f).map((p) => p.id) : [];
-        const validSet = new Set([...ownIds, ...extraIds, ...loanPoolFor(req.tid, f).map((x) => x.p.id)]);
+        const validSet = new Set([...ownIds, ...extraIds]);
         db.lineups[k].roles = { ...normalizeRoles(roles, validSet), ...normalizeRoles(db.lineups[k].roles, validSet) };
       }
     }
@@ -40022,11 +39976,8 @@ app.post("/api/club/friendly/intra/request", needClub, (req, res) => {
     return fail(res, "Указанное реальное время проведения матча (МСК) уже прошло — выберите время в будущем");
   }
   const poolIds = new Set<string>(intraSquadClubPlayers(A.id).map((p) => p.id));
-  for (const sid of sisterIdsOf(A.id)) {
-    for (const p of rosterOf(sid)) poolIds.add(p.id);
-  }
   if (poolIds.size < 22) {
-    return fail(res, `Для спарринга 11 на 11 нужно минимум 22 игрока в структуре клуба (основная заявка, незаявленные и дубль/молодёжка). Сейчас: ${poolIds.size}`);
+    return fail(res, `Для спарринга 11 на 11 нужно минимум 22 игрока в этой команде (заявка и резерв, без учёта дубля/молодёжки). Сейчас: ${poolIds.size}`);
   }
   if ((db.friendlyRequests ||= []).some((r2) => r2.status === "pending" && r2.intraSquad && r2.clubId === A.id && (r2.gameDate || r2.date) === gameDate)) {
     return fail(res, "Заявка на внутрикомандный спарринг на эту игровую дату уже подана и ждёт решения администратора");

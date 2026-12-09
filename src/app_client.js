@@ -9919,10 +9919,10 @@ async function pgClub(app) {
       <div class="panel" id="intra_panel" style="margin-top:12px;border:1.5px solid #86efac;background:#f8fffb">
         <div class="row sp" style="gap:8px;flex-wrap:wrap">
           <h3 style="margin:0">⚽ Внутрикомандный спарринг (11 на 11 внутри клуба)</h3>
-          <span class="tag" style="background:${intraReady ? '#dcfce7;color:#166534;border-color:#86efac' : '#fee2e2;color:#991b1b;border-color:#fca5a5'}">Игроков в клубе: ${ip.total} (готов к игре: ${ip.available}, ВР: ${ip.gkAvailable}/${ip.gkTotal})</span>
+          <span class="tag" style="background:${intraReady ? '#dcfce7;color:#166534;border-color:#86efac' : '#fee2e2;color:#991b1b;border-color:#fca5a5'}">Игроков в команде: ${ip.total} (готов к игре: ${ip.available}, ВР: ${ip.gkAvailable}/${ip.gkTotal})</span>
         </div>
-        <p class="muted small" style="margin:4px 0 10px">Организуйте тренировочную двусторонку внутри вашего клуба — например, <b>Основа против Запаса</b> (можно привлечь всех игроков заявки, незаявленных и дубль). Бесплатно (без траты бюджета клуба) и без согласования с другими клубами — проводится во время официальных пауз на сборные после просмотра большой рекламы и одобрения администратором.</p>
-        ${!intraReady ? `<div class="small" style="color:#991b1b;background:#fef2f2;border:1px solid #fecaca;border-radius:6px;padding:8px 10px;margin-bottom:10px">⚠ Для спарринга 11 на 11 нужно минимум 22 игрока в структуре клуба (сейчас ${ip.total}).</div>` : ''}
+        <p class="muted small" style="margin:4px 0 10px">Организуйте тренировочную двусторонку внутри команды — например, <b>Основа против Запаса</b> (привлекаются игроки заявки и резерва этой команды, без дубля). Бесплатно (без траты бюджета клуба) и без согласования с другими клубами — проводится во время официальных пауз на сборные после просмотра большой рекламы и одобрения администратором.</p>
+        ${!intraReady ? `<div class="small" style="color:#991b1b;background:#fef2f2;border:1px solid #fecaca;border-radius:6px;padding:8px 10px;margin-bottom:10px">⚠ Для спарринга 11 на 11 нужно минимум 22 игрока в этой команде (без учёта дубля — сейчас ${ip.total}).</div>` : ''}
         ${fr.breaks?.length ? `
         <div class="row" style="gap:10px;flex-wrap:wrap;align-items:flex-end">
           <label class="small" style="flex:1;min-width:170px">Команда 1 (хозяева)<br><input id="intra_home_lbl" maxlength="28" value="Основа" placeholder="Основа" style="width:100%"></label>
@@ -13752,23 +13752,15 @@ function lineupForm(box, f, c, withT, app) {
   const fFatMap = isAdmin ? (f.fatigueByPid || {}) : {};
   const fAvailMap = f.availByPid || {};
 
-  // игроки дублей/молодёжки/основы своего клуба — можно взять на этот матч разово (в заявку не переходят)
-  const loanPool = f.loanPool || [];
   const poolById = {};
   sq.forEach(p => { poolById[p.id] = p; });
-  loanPool.forEach(p => { poolById[p.id] = p; });
   const isSqAvail = p => {
     if (!p) return false;
     const avInfo = fAvailMap[p.id];
     return avInfo ? !!avInfo.available : !!p.available;
   };
-  const isLoanAvail = p => !!(p && p.available && !p.busyWith);
   const canPickSq = p => !!(p && (noRestrictions || isSqAvail(p)));
-  const canPickLoan = p => !!(p && (noRestrictions || isLoanAvail(p)));
-  const availIds = new Set([
-    ...sq.filter(canPickSq).map(p => p.id),
-    ...loanPool.filter(canPickLoan).map(p => p.id)
-  ]);
+  const availIds = new Set(sq.filter(canPickSq).map(p => p.id));
   const rawStarters = Array.isArray(L.starters) ? L.starters : [];
   const rawBench = Array.isArray(L.bench) ? L.bench : [];
   const st = new Set(rawStarters.filter(id => availIds.has(id)));
@@ -13781,43 +13773,11 @@ function lineupForm(box, f, c, withT, app) {
           const p = poolById[id];
           if (!p) return null;
           const avInfo = fAvailMap[id];
-          const why = (avInfo ? avInfo.unavailText : p.unavailText) || (p.busyWith ? `заявлен за «${p.busyWith}»` : ((p.banLeft > 0 || p.banUntil || p.banByComp?.[f.comp]?.left > 0) ? 'дисквалификация' : 'травма'));
+          const why = (avInfo ? avInfo.unavailText : p.unavailText) || ((p.banLeft > 0 || p.banUntil || p.banByComp?.[f.comp]?.left > 0) ? 'дисквалификация' : 'травма');
           return { id, name: p.name, pos: p.pos, why };
         })
         .filter(Boolean);
   const initRoles = (f.lineup?.roles && Object.keys(f.lineup.roles).length) ? f.lineup.roles : (L.roles || c.tactic?.roles || {});
-
-  const loanSel = new Set(f.lineup ? [...st, ...bn] : []);
-  const loanRow = p => {
-    const leg = resolveLegionBadge(p);
-    const legPill = leg.tagClass === 'legion'
-      ? `<span class="tag" style="background:#fee2e2;color:#991b1b;border-color:#fca5a5;font-size:10px" title="${e(leg.details || '')}">⚡ Легионер</span>` : '';
-    const blocked = !canPickLoan(p);
-    const rawAvailOk = isLoanAvail(p);
-    const why = !p.available ? (p.unavailText || 'недоступен') : (p.busyWith ? `заявлен за «${p.busyWith}» в этот день` : '');
-    const pFat = isAdmin ? (p.fatigue || fFatMap[p.id]) : null;
-    const fatBadge = isAdmin ? renderFatigueBadge(pFat, rawAvailOk, why, { compact: false }) : '';
-    return `<div class="pick ${blocked ? 'off' : ''}">
-      ${clientPosBadgeHtml(p)}
-      <div style="flex:1;display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap;min-width:0">
-        <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;min-width:0"><span>${e(p.name)}</span>${legPill}${why ? `<span class="muted small">(${e(why)})</span>` : ''}</div>
-        ${fatBadge}
-      </div>
-      <select data-p="${p.id}" data-loan="1" ${blocked ? 'disabled' : ''}>
-        <option value="">—</option>
-        <option value="s" ${!blocked && loanSel.has(p.id) && st.has(p.id) ? 'selected' : ''}>В старте</option>
-        <option value="b" ${!blocked && loanSel.has(p.id) && bn.has(p.id) ? 'selected' : ''}>Скамейка</option>
-      </select>
-    </div>`;
-  };
-  const loanBlock = loanPool.length ? `<details style="margin-top:14px" ${loanSel.size && loanPool.some(p => loanSel.has(p.id)) ? 'open' : ''}>
-    <summary style="cursor:pointer;font-weight:600">Игроки дублей и молодёжки клуба — на 1 матч <span class="muted small">(${loanPool.length})</span></summary>
-    <p class="muted small" style="margin:6px 0">Любая команда клуба может заявить игрока из другой своей команды на этот матч. В заявку он не переходит, а в этот день не сможет сыграть за другую команду клуба.</p>
-    ${[...new Set(loanPool.map(p => p.from))].map(fid => {
-      const g = loanPool.filter(p => p.from === fid).sort((a, b) => order[a.pos] - order[b.pos]);
-      return `<div style="margin:8px 0 4px;font-weight:600">${e(g[0].fromName)}</div>${g.map(loanRow).join('')}`;
-    }).join('')}
-  </details>` : '';
 
   const unavailNotice = excludedFromLineup.length
     ? `<div style="margin:0 0 10px;padding:8px 12px;border-radius:8px;background:#fffbeb;border:1px solid #fcd34d;color:#92400e;font-size:12.5px">
@@ -13885,7 +13845,6 @@ function lineupForm(box, f, c, withT, app) {
       </select>
     </div>`;
   }).join('')}</div>
-  ${loanBlock}
   <div id="slots_editor" style="margin:14px 0;padding:12px 14px;background:rgba(255,255,255,0.04);border:1px solid var(--line);border-radius:10px"></div>
   <div id="subs_editor" style="margin:14px 0;padding:12px 14px;background:rgba(255,255,255,0.04);border:1px solid var(--line);border-radius:10px"></div>
   <div id="roles_editor" style="margin:14px 0;padding:12px 14px;background:rgba(255,255,255,0.04);border:1px solid var(--line);border-radius:10px"></div>
@@ -14293,7 +14252,7 @@ function lineupForm(box, f, c, withT, app) {
       bonusEditorApi = m.mountBonusEditor(bonusMount, {
         fixture: f,
         clubData: c,
-        players: [...sq, ...loanPool],
+        players: [...sq],
         startersSet: new Set(sPids),
         benchSet: new Set(bPids)
       });
@@ -14568,7 +14527,6 @@ function intraLineupForm(box, f, c, withT, app) {
 
   const sq = [...(c.squad || [])];
   const extraRoster = [...(f.extraRosterPlayers || [])];
-  const loanPool = [...(f.loanPool || [])];
   const seenPool = new Set();
   const allPool = [];
   const poolById = {};
@@ -14581,7 +14539,6 @@ function intraLineupForm(box, f, c, withT, app) {
   };
   sq.forEach(p => pushPool(p, 'squad'));
   extraRoster.forEach(p => pushPool(p, 'roster'));
-  loanPool.forEach(p => pushPool(p, 'loan'));
   const perfScore = (p) => {
     const r = Number(p.avgRating || (Number(p.rating) > 0 && Number(p.rating) <= 10.5 ? p.rating : 0));
     return r * 2 + Number(p.goals || 0) * 3 + Number(p.assists || 0) * 2 + Number(p.matches || 0) * 0.5;
@@ -14592,7 +14549,6 @@ function intraLineupForm(box, f, c, withT, app) {
   const isPlayerAvail = p => {
     if (!p) return false;
     if (noRestrictions) return true;
-    if (p._src === 'loan') return !!(p.available && !p.busyWith);
     const av = fAvailMap[p.id];
     return av ? !!av.available : !!p.available;
   };
@@ -14662,7 +14618,6 @@ function intraLineupForm(box, f, c, withT, app) {
 
   const srcBadge = p => {
     if (p._src === 'roster') return '<span class="tag" style="background:#f3f4f6;color:#4b5563;font-size:10px">вне заявки</span>';
-    if (p._src === 'loan') return `<span class="tag" style="background:#eff6ff;color:#1d4ed8;border-color:#bfdbfe;font-size:10px">${e(p.fromName || 'дубль')}</span>`;
     return '';
   };
 
@@ -14799,11 +14754,11 @@ function intraLineupForm(box, f, c, withT, app) {
     });
     listEl.innerHTML = filtered.length ? filtered.map(p => {
       const ok = isPlayerAvail(p);
-      const rawOk = p._src === 'loan' ? !!(p.available && !p.busyWith) : (fAvailMap[p.id] ? !!fAvailMap[p.id].available : !!p.available);
+      const rawOk = fAvailMap[p.id] ? !!fAvailMap[p.id].available : !!p.available;
       const v = assign[p.id] || 'none';
       const av = fAvailMap[p.id];
-      const why = !rawOk ? ((av?.unavailText || p.unavailText) || (p.busyWith ? `заявлен за «${p.busyWith}»` : 'недоступен')) : '';
-      const fatHtml = isAdmin ? renderFatigueBadge(p._src === 'loan' ? p.fatigue : fFatMap[p.id], rawOk, why, { compact: true }) : '';
+      const why = !rawOk ? ((av?.unavailText || p.unavailText) || 'недоступен') : '';
+      const fatHtml = isAdmin ? renderFatigueBadge(fFatMap[p.id], rawOk, why, { compact: true }) : '';
       const rowBg = v.startsWith('home_') ? 'background:#f0fdf4' : v.startsWith('away_') ? 'background:#eff6ff' : '';
       return `<div class="row sp" style="padding:5px 6px;border-bottom:1px solid var(--line);gap:8px;${rowBg}${!ok ? ';opacity:.6' : ''}">
         <span style="min-width:0;flex:1">${clientPosBadgeHtml(p)} <b>${e(p.name)}</b> ${srcBadge(p)} ${fatHtml}${why && ok ? ` <span class="muted small">(${e(why)} — допущен)</span>` : ''}</span>

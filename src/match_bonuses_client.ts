@@ -749,7 +749,7 @@ function openBonusModal(opts: {
   const f = opts.fixture;
   const c = opts.clubData;
   const existing = c.matchBonuses?.byFixtureId?.[f.id] || null;
-  const players = [...(c.squad || []), ...(f.loanPool || [])];
+  const players = [...(c.squad || [])];
   const stSet = new Set<string>(f.lineup?.starters || []);
   const bnSet = new Set<string>(f.lineup?.bench || []);
 

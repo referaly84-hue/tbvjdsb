@@ -1187,7 +1187,7 @@ export function buildVarPauseCommentaryBeat(
   const playerGen = playerHint ? inflectRuPerson(playerHint, "gen") : "";
   const playerInst = playerHint ? inflectRuPerson(playerHint, "inst") : "";
   const isMon = /монит|экран|бровк/i.test(curLow);
-  const isOffside = /офсайд|лини|вне\s+игр/i.test(combined);
+  const isOffside = /офсайд|вне\s+игр|лини[яию]\s+(?:офсайда|защитник|оборон|последнего)/i.test(combined);
   const isHand = /рукой|рук[аеуо]|локт|кист/i.test(combined);
   const isRed = /красн|удален|груб|шипами|стык|прям/i.test(combined);
   const isPen = /пенальти|штрафн|точк|паден|симул|нырок/i.test(combined);
@@ -1211,7 +1211,8 @@ export function buildVarPauseCommentaryBeat(
     { type: "commentator_intro", speaker: speakerB, text: `Крупный план из-за ворот${playerInst ? ` по дуэли с ${playerInst}` : ""} очень красноречив: ощущение, что форвард сам зацепился носком за уже стоявшую ногу соперника — повод отменить точку есть!` },
     { type: "commentator_intro", speaker: speakerA, text: `А мне в динамике показалось иначе: колено защитника перекрывает траекторию рывка — ждём, устоит ли первоначальная оценка ${headRefGen}!` },
     { type: "crowd", speaker: speakerA, text: `${hCoach} и ${aCoach} на эмоциях спорят с резервным арбитром у технической зоны, трибуны недовольно шумят.` },
-    { type: "var", speaker: speakerA, text: `${varRef} проверяет две вещи: где именно начался контакт — на линии штрафной или до неё — и не было ли фола в начале этой атаки.` },
+    { type: "var", speaker: speakerA, text: `${varRef} оценивает контакт с нескольких ракурсов: успел ли защитник задеть мяч носком раньше или сбил ногу форварда, и не было ли фола в зарождении атаки.` },
+    { type: "var", speaker: speakerB, text: `Проверяется сразу весь эпизод в штрафной: нет ли взаимного захвата за майку или акцентированной доработки падения со стороны атакующего.` },
     { type: "tactical_note", speaker: speakerA, text: `Пока тянется пауза, вратари общаются с защитниками, а штатные пенальтисты уже переглядываются у штрафной.` }
   ];
 
@@ -1314,10 +1315,10 @@ export function buildCommentatorPromptBlock(ctx: any, mode: "full" | "light" = "
     `• ПОШАГОВОЕ НАПРЯЖЕНИЕ И ЗАПРЕТ НА СПОЙЛЕРЫ (ОБЯЗАТЕЛЬНО!): В событиях до развязки ("pass", "dribble", "freekick", "corner", "penalty", "shot", "highlight") СТРОГО ЗАПРЕЩЕНО заранее выдавать исход или склеивать весь момент в одно сообщение! Острый эпизод разворачивается по очереди: 1) "shot" — ТОЛЬКО сам приём и удар (указывай откуда и как бьёт игрок: головой с навеса, с лёта после отскока, из-за дуги, с острого угла — БЕЗ полёта мяча, БЕЗ фразы «...на линии...», БЕЗ вратаря и БЕЗ «ГОЛ!»); 2) опционально "highlight" (+1–3 сек) — полёт/рикошет или бросок вратаря (БЕЗ спойлера исхода); 3) "goal" / "save" / "miss" / "post" / "tackle" (+1–3 сек) — ПОЛНАЯ живая развязка.`
   );
   lines.push(
-    `• ЗАПРЕТ НА ОДНОСЛОВНЫЕ ЗАГЛУШКИ И ШАБЛОННЫЕ ЦЕПОЧКИ: КАТЕГОРИЧЕСКИ ЗАПРЕЩЕНО писать в "save", "miss", "post" или "goal" сухие заглушки вроде просто «Сейв!», «Спасение!», «Мимо!», «Штанга!». Каждый сейв описывай конкретно (кончиками пальцев перевёл на угловой, отразил ногой в ближнем углу, в падении намертво забрал из-под перекладины, кулаком выбил на подборе). НЕ повторяй подряд связку «pass -> shot -> save» с одними и теми же игроками! Чередуй способы развития атак: фланговый прострел, сольный дриблинг ("dribble"), дальний удар, угловой/штрафной, подбор после стандарта, быстрый перехват и блок защитника ("tackle"), офсайд ("offside"), удар мимо или в каркас.`
+    `• ЗАПРЕТ НА ОДНОСЛОВНЫЕ ЗАГЛУШКИ, ШАБЛОННЫЕ ЦЕПОЧКИ И ОДИНАКОВЫЕ СЕЙВЫ: КАТЕГОРИЧЕСКИ ЗАПРЕЩЕНО писать в "save", "miss", "post" или "goal" сухие заглушки вроде просто «Сейв!», «Спасение!», «Мимо!», «Штанга!». Помни: в реальном футболе большинство ударов — это либо промахи мимо/выше ("miss"), либо блоки защитников ("tackle"), либо уверенные рабочие сейвы вратаря (спокойно забрал по центру в перчатки, накрыл на грудь, отбил в сторону, отразил ногой в ближнем углу, поймал со второй попытки). Суперпрыжки в девятку или перевод через перекладину оставляй ТОЛЬКО для редких по-настоящему мёртвых ударов (не чаще 1 раза за матч!), и НИКОГДА не штампуй фразу «кончиками пальцев переводит на угловой»! НЕ повторяй подряд связку «pass -> shot -> save» с одними и теми же игроками — чередуй дриблинг, стандарты, блоки защитников, офсайды и промахи.`
   );
   lines.push(
-    `• СТРОГО ЗАПРЕЩЁННЫЕ КЛИШЕ-ПОВТОРЫ: никогда не копируй конструкции «...отдаёт/отдает мяч ..., который снова (появляется/оказывается) в штрафной», «...получает мяч и бьёт!», «...на линии...», «Опасный момент у ворот», «Футболист пробил по воротам», «Нарушает правила против». Меняй синтаксис и угол подачи в каждом событии, ротируй разных игроков атаки, полузащиты и флангов.`
+    `• СТРОГО ЗАПРЕЩЁННЫЕ КЛИШЕ-ПОВТОРЫ: никогда не копируй конструкции «...отдаёт/отдает мяч ..., который снова (появляется/оказывается) в штрафной», «...получает мяч и бьёт!», «кончиками пальцев переводит ... на угловой», «...на линии...», «Опасный момент у ворот», «Футболист пробил по воротам», «Нарушает правила против». Меняй синтаксис и угол подачи в каждом событии, ротируй разных игроков атаки, полузащиты и флангов.`
   );
   lines.push(
     `• События на поле должны течь естественно: борьба за подбор, перевод с фланга на фланг, высокий прессинг, ошибки при приёме под давлением, мелкие остановки игры. Избегай искусственных фраз вроде «Матч подзавис» или «Наш со-комментатор уверен...».`
@@ -1346,7 +1347,7 @@ export function buildCommentatorPromptBlock(ctx: any, mode: "full" | "light" = "
     if (supportsVar) {
       lines.push(`Г. УНИКАЛЬНОСТЬ ВАР И ЖИВОЙ РАЗБОР КОММЕНТАТОРАМИ (БЕЗ ШАБЛОННЫХ ФРАЗ):`);
       lines.push(
-        `• ЗАПРЕЩЕНО повторять клише вроде «прикладывает палец к наушнику» или «крутят повторы с разных камер»! Каждый инцидент ВАР описывай по-своему — через живые детали самого момента (отскок от бедра в руку, касание мяча носком до контакта, перекрытие обзора киперу, точка попадания шипов, фол в начале голевой фазы, линия штрафной).`
+        `• ЗАПРЕЩЕНО повторять клише вроде «прикладывает палец к наушнику», «крутят повторы с разных камер» или заезженный повод «на линии штрафной / на ленточке»! Проверка границы штрафной в футболе случается редко — не делай её дежурным поводом для ВАР! Каждый инцидент ВАР описывай через уникальные игровые детали (отскок от бедра в руку, касание мяча носком до контакта, перекрытие обзора вратарю в пассивном офсайде, точка попадания шипов, толчок или наступ за 10–15 секунд до гола, задержка за майку при стандарте, возможная симуляция).`
       );
       lines.push(
         `• ОБЯЗАТЕЛЬНЫЙ РАЗБОР КОММЕНТАТОРАМИ И ПРАВО НА ОШИБКУ: во время паузы ВАР комментаторы сами детально разбирают спорный момент (что они видят на стоп-кадре и под каким углом) и озвучивают СВОЮ смелую оценку ДО вердикта арбитра! Причём их мнение НЕ обязано быть правильным — примерно в 35–45% случаев комментатор (или один из напарников в споре) ошибается в прогнозе, а после решения судьи честно реагирует в эфире («Признаю, я был уверен в пенальти, а с ракурса из-за ворот видно касание мяча!»).`
@@ -1394,7 +1395,7 @@ export function buildCommentatorPromptBlock(ctx: any, mode: "full" | "light" = "
   }
   if (controversy.controversialAppeals) {
     lines.push(
-      `• ОБЯЗАТЕЛЬНЫЕ ПОГРАНИЧНЫЕ СПОРЫ В ЭФИРЕ: добавь 1–2 горячих, неоднозначных стыка или падения в штрафной / на границе линии, когда атакующие бурно просят пенальти или карточку, трибуны свистят, скамейка закипает, а комментаторы спорят на повторе (но без лишних "ref_error", если лимит по этому матчу исчерпан).`
+      `• ОБЯЗАТЕЛЬНЫЕ ПОГРАНИЧНЫЕ СПОРЫ В ЭФИРЕ: добавь 1–2 горячих, неоднозначных эпизода (падение после контакта в штрафной, попадание мяча в прижатую руку, жёсткий стык у бровки или спорный офсайд), когда атакующие бурно просят пенальти или карточку, трибуны свистят, скамейка закипает, а комментаторы спорят на повторе (но без лишних "ref_error", если лимит по этому матчу исчерпан).`
     );
   }
   lines.push(
@@ -1709,33 +1710,52 @@ const SHOT_STRIKE_VARIANTS: Array<(sh: RuNamesPack | null, t: RuNamesPack, o: Ru
   (sh) => sh ? `Включает скорость ${sh.nom}, прокидывает мяч себе на ход и сильно бьёт с угла штрафной!` : `Проход в штрафную завершается сильным ударом с правого края!`
 ];
 
-const FLIGHT_VARIANTS: Array<() => string> = [
-  () => `Мяч летит по высокой дуге прямо в верхний угол!`,
-  () => `Мяч стелется низом точно под самую дальнюю штангу!`,
-  () => `Пушечный снаряд закручивается под перекладину — замер стадион!`,
-  () => `Мяч после лёгкого рикошета от газона резко ныряет в ближний угол!`,
-  () => `Снаряд с сумасшедшим вращением несётся прямо в девятку!`,
-  () => `Траектория уходящая — мяч огибает спину защитника и закручивается в створ!`,
-  () => `Неудобный отскок прямо перед воротами — снаряд ускоряется по траве!`,
-  () => `Высокая свеча резко опускается под самую перекладину!`,
-  () => `Прямо в мёртвую зону между штангой и перчатками летит мяч!`
+const FLIGHT_ROUTINE_VARIANTS: Array<() => string> = [
+  () => `Мяч летит по центру ворот на удобной для голкипера высоте.`,
+  () => `Плотный выстрел низом направлен прямо в корпус вратарю.`,
+  () => `Несильный кручёный мяч опускается в центральную зону створа...`,
+  () => `Мяч с отскоком от газона идёт в сторону ближней штанги.`,
+  () => `Высокая подача с ударом головой уходит в створ без сильного угла.`
 ];
+
+const FLIGHT_HARD_VARIANTS: Array<() => string> = [
+  () => `Мяч летит по высокой дуге в верхний угол!`,
+  () => `Мяч стелется низом точно под дальнюю штангу!`,
+  () => `Пушечный удар закручивается под самую перекладину — замер стадион!`,
+  () => `Мяч после лёгкого рикошета от газона резко ныряет в ближний угол!`,
+  () => `Снаряд с вращением уходит к самой штанге на неудобной высоте!`,
+  () => `Траектория уходящая — мяч огибает спину защитника и закручивается в створ!`,
+  () => `Быстрый отскок прямо перед воротами — снаряд ускоряется в угол!`
+];
+
+const FLIGHT_VARIANTS: Array<() => string> = [...FLIGHT_ROUTINE_VARIANTS, ...FLIGHT_HARD_VARIANTS];
 
 const KEEPER_GOAL_REACT_VARIANTS: Array<(gk: RuNamesPack | null) => string> = [
   (gk) => gk ? `${gk.nom} в броске, но не достаёт!` : `Защитники на линии не успевают накрыть этот удар!`,
   (gk) => gk ? `${gk.nom} в отчаянном прыжке тянется к девятке, но рука проходит в сантиметрах от мяча!` : `Вратарь оказывается не у дел...`,
   (gk) => gk ? `${gk.nom} бросается в угол, но вытащить такой удар практически невозможно!` : `Никто не успевает заблокировать траекторию!`,
-  (gk) => gk ? `${gk.nom} замер на ленточке и лишь провожает мяч взглядом...` : `Оборона застывает в полупозиции перед створом!`,
+  (gk) => gk ? `${gk.nom} замер на линии ворот и лишь провожает мяч взглядом...` : `Оборона застывает в полупозиции перед створом!`,
   (gk) => gk ? `${gk.nom} смещается по створу, но пойман на противоходе!` : `Шансов спасти ворота в этой точке почти нет!`
 ];
 
-const KEEPER_SAVE_REACT_VARIANTS: Array<(gk: RuNamesPack | null) => string> = [
+const KEEPER_SAVE_ROUTINE_REACT_VARIANTS: Array<(gk: RuNamesPack | null) => string> = [
+  (gk) => gk ? `${gk.nom} заранее читает направление удара и смещается по позиции.` : `Голкипер верно выбирает место на линии ворот.`,
+  (gk) => gk ? `${gk.nom} выдвигается на шаг вперёд, спокойно встречая траекторию.` : `Вратарь компактно перекрывает центр створа.`,
+  (gk) => gk ? `${gk.nom} группируется по центру и готовится принять мяч.` : `Голкипер контролирует полёт мяча без лишней суеты.`,
+  (gk) => gk ? `${gk.nom} перекрывает ближний угол корпусом, не давая форварду вариантов.` : `Вратарь уверенно закрывает ближайший угол.`
+];
+
+const KEEPER_SAVE_HARD_REACT_VARIANTS: Array<(gk: RuNamesPack | null) => string> = [
   (gk) => gk ? `${gk.nom} мгновенно читает траекторию и бросается в угол!` : `Голкипер резко отталкивается от газона!`,
-  (gk) => gk ? `${gk.nom} в акробатическом прыжке вытягивается в струнку к самой штанге...` : `Вратарь в отчаянном броске летит на перехват...`,
+  (gk) => gk ? `${gk.nom} в прыжке вытягивается к самой штанге...` : `Вратарь в броске летит на перехват...`,
   (gk) => gk ? `${gk.nom} успевает выбросить руку на встречном движении!` : `Голкипер сокращает угол обстрела перед самым створом!`,
-  (gk) => gk ? `${gk.nom} на кошачьей реакции складывается к самому газону...` : `Кипер молниеносно падает в нижний угол...`,
-  (gk) => gk ? `${gk.nom} делает шаг из ворот, перекрывая всё пространство корпуса...` : `Вратарь выходит на перехват траектории в упор...`,
-  (gk) => gk ? `${gk.nom} взмывает под перекладину, пытаясь дотянуться до уходящего мяча...` : `Голкипер взмывает вверх за самым сложным ударом!`
+  (gk) => gk ? `${gk.nom} на реакции складывается к самому газону...` : `Кипер молниеносно падает в нижний угол...`,
+  (gk) => gk ? `${gk.nom} взмывает под перекладину, пытаясь дотянуться до уходящего мяча...` : `Голкипер тянется вверх за сложным ударом!`
+];
+
+const KEEPER_SAVE_REACT_VARIANTS: Array<(gk: RuNamesPack | null) => string> = [
+  ...KEEPER_SAVE_ROUTINE_REACT_VARIANTS,
+  ...KEEPER_SAVE_HARD_REACT_VARIANTS
 ];
 
 const KEEPER_WATCH_REACT_VARIANTS: Array<(gk: RuNamesPack | null) => string> = [
@@ -1744,29 +1764,39 @@ const KEEPER_WATCH_REACT_VARIANTS: Array<(gk: RuNamesPack | null) => string> = [
   (gk) => gk ? `${gk.nom} даже не дёргается — смотрит, уложится ли удар в створ!` : `Считанные миллиметры от каркаса — все взгляды на траекторию!`
 ];
 
-const SAVE_VARIANTS: Array<(gk: RuNamesPack, sh: RuNamesPack | null, tOpp?: RuNamesPack) => string> = [
-  (gk, sh) => `СЕЙВ! ${gk.nom} кончиками пальцев переводит ${sh ? `хлесткий удар ${sh.gen}` : `мяч`} на угловой!`,
-  (gk, sh) => `Намертво! ${gk.nom} уверенно складывается и без отскока фиксирует плотный выстрел ${sh ? sh.gen : "соперника"}!`,
-  (gk) => `Из-под самой перекладины вытаскивает этот мяч ${gk.nom} — эффектнейшее спасение с переводом через планку!`,
+const SAVE_ROUTINE_VARIANTS: Array<(gk: RuNamesPack, sh: RuNamesPack | null, tOpp?: RuNamesPack) => string> = [
+  (gk, sh) => `Намертво! ${gk.nom} уверенно выбирает позицию и без отскока фиксирует в перчатки удар ${sh ? sh.gen : "соперника"}.`,
+  (gk, sh) => `${gk.nom} принимает плотный выстрел ${sh ? sh.gen : "из-за штрафной"} в корпус и спокойно гасит скорость мяча.`,
+  (gk, sh) => `Уверенный приём! ${gk.nom} читает удар ${sh ? sh.gen : "по центру"} и накрывает мяч на грудь без единого шанса на добивание.`,
+  (gk, sh) => `${gk.nom} грамотно держит позицию по центру и спокойно ловит кручёную попытку ${sh ? sh.gen : "атакующего"} в руки.`,
+  (gk, sh) => `Надёжная работа в воротах: ${gk.nom} мягко прижимает мяч к газону после низового удара ${sh ? sh.gen : "из штрафной"}.`,
+  (gk, sh) => `${gk.nom} вовремя выдвигается к границе вратарской и уверенно забирает верховую попытку ${sh ? sh.gen : "нападающего"}.`,
+  (gk) => `Двойной приём: ${gk.nom} гасит первый мяч перед собой и тут же накрывает его телом до подбора!`,
+  (gk, sh) => `Спокойно и без нервов: ${gk.nom} кулаками выносит ${sh ? `плотный удар ${sh.gen}` : "острый мяч"} подальше от вратарской.`,
+  (gk, sh) => `${gk.nom} складывается на газон и чётко отводит в сторону от ворот низовой выстрел ${sh ? sh.gen : "с дуги"}.`,
+  (gk, sh) => `Хладнокровно действует ${gk.nom} — ловит непростой отскок после удара ${sh ? sh.gen : "соперника"} со второй попытки в перчатки.`
+];
+
+const SAVE_HARD_VARIANTS: Array<(gk: RuNamesPack, sh: RuNamesPack | null, tOpp?: RuNamesPack) => string> = [
   (gk, sh) => `Блестяще играет ${gk.nom}: вовремя сокращает угол и щитком отбивает удар ${sh ? sh.gen : "в упор"} в сторону от ворот!`,
-  (gk) => `Чудом спасает команду ${gk.nom} — в падении выгребает мяч с самой ленточки и не даёт ему пересечь линию!`,
-  (gk, sh) => `Реакция на уровне инстинкта! ${gk.nom} кулаком отражает сложнейший мяч ${sh ? `после удара ${sh.gen}` : "из-под стойки"} в безопасную зону.`,
-  (gk) => `${gk.nom} справляется с коварным рикошетом от газона и перекладывает мяч в перчатки со второй попытки!`,
+  (gk) => `Из-под самой перекладины вытаскивает этот мяч ${gk.nom} — смахивает опасный выстрел над каркасом!`,
+  (gk, sh) => `Реакция на уровне инстинкта! ${gk.nom} жёсткой ладонью отражает сложнейший мяч ${sh ? `после удара ${sh.gen}` : "из-под стойки"} к бровке.`,
   (gk, sh) => `Фантастический шпагат! ${gk.nom} ногой перекрывает нижний угол и не пускает туда мяч от ${sh ? sh.gen : "нападающего"}!`,
-  (gk) => `${gk.nom} в кошачьем прыжке достаёт кручёный мяч из самой девятки — овации на трибунах!`,
-  (gk, sh) => `Дуэль в ближнем бою остаётся за вратарём: ${gk.nom} накрывает выстрел ${sh ? sh.gen : "форварда"} на выходе из ворот!`,
-  (gk) => `Своевременный выброс руки! ${gk.nom} в полёте дотягивается до дальнего угла и смахивает мяч к боковой линии.`,
-  (gk, sh) => `${gk.nom} принимает мощный выстрел ${sh ? sh.gen : "из-за штрафной"} на перчатки и спокойно гасит скорость мяча.`,
-  (gk) => `Невероятное спасение: ${gk.nom} сгруппировался на ленточке и отразил мяч плечом над перекладиной!`,
-  (gk, sh) => `${gk.nom} грамотно держит позицию и уверенно забирает кручёную попытку ${sh ? sh.gen : "соперника"} прямо на линии!`,
-  (gk) => `Двойная работа в рамке: ${gk.nom} отбивает первый мяч перед собой и тут же накрывает его телом до добивания!`,
-  (gk, sh) => `Холоднокровно действует ${gk.nom} — читает направление удара ${sh ? sh.gen : "по центру"} и отводит угрозу на фланг.`
+  (gk, sh) => `Дуэль в ближнем бою остаётся за вратарём: ${gk.nom} накрывает выстрел ${sh ? sh.gen : "форварда"} телом на выходе!`,
+  (gk) => `Своевременный выброс руки! ${gk.nom} в полёте дотягивается до дальнего угла и отбивает мяч за лицевую.`,
+  (gk) => `${gk.nom} сгруппировался на линии и отразил коварный мяч с отскоком плечом за пределы штрафной!`,
+  (gk, sh) => `Труднейшее спасение: ${gk.nom} успевает выбросить кисть в падении и переводит кручёный мяч ${sh ? sh.gen : ""} за штангу.`
+];
+
+const SAVE_VARIANTS: Array<(gk: RuNamesPack, sh: RuNamesPack | null, tOpp?: RuNamesPack) => string> = [
+  ...SAVE_ROUTINE_VARIANTS,
+  ...SAVE_HARD_VARIANTS
 ];
 
 const PENALTY_SAVE_VARIANTS: Array<(gk: RuNamesPack, sh: RuNamesPack | null) => string> = [
   (gk, sh) => `ПЕНАЛЬТИ НЕ ЗАБИТ! ${gk.nom} угадывает угол и в отчаянном броске отбивает удар ${sh ? sh.gen : "с точки"}!`,
   (gk, sh) => `БРАВО, ВРАТАРЬ! ${gk.nom} остаётся по центру до последнего и вытаскивает одиннадцатиметровый ${sh ? `от ${sh.gen}` : ""}!`,
-  (gk) => `НЕВЕРОЯТНЫЙ СЕЙВ С ТОЧКИ! ${gk.nom} кончиками пальцев переводит пенальти в сторону от штанги!`,
+  (gk, sh) => `СПАСАЕТ ВОРОТА! ${gk.nom} в прыжке отбивает пенальти ${sh ? sh.gen : ""} в сторону от штанги!`,
   (gk, sh) => `${gk.nom} выигрывает дуэль нервов у ${sh ? sh.gen : "бьющего"} — намертво фиксирует удар с одиннадцати метров!`
 ];
 
@@ -1896,6 +1926,8 @@ export function pickFallbackAttackEventText(
     oppName?: string;
     isRight?: boolean;
     scoreText?: string;
+    xg?: number;
+    saveTier?: "routine" | "hard";
     rVal: number;
     usedSet?: Set<number>;
   }
@@ -1906,10 +1938,15 @@ export function pickFallbackAttackEventText(
   const T = packClub(opts.tName || "Команда");
   const O = packClub(opts.oppName || "Соперник");
   const u = opts.usedSet;
+  const isHardTier = opts.saveTier === "hard" || (opts.saveTier !== "routine" && typeof opts.xg === "number" && opts.xg >= 0.22);
   if (kind === "shot") {
     return SHOT_STRIKE_VARIANTS[pickNonRepeatingIdx(SHOT_STRIKE_VARIANTS.length, r, u)](P1, T, O);
   }
   if (kind === "flight") {
+    if (opts.saveTier === "routine" || (typeof opts.xg === "number" && opts.xg < 0.16 && opts.saveTier !== "hard")) {
+      const fPool = r < 0.7 ? FLIGHT_ROUTINE_VARIANTS : FLIGHT_HARD_VARIANTS;
+      return fPool[pickNonRepeatingIdx(fPool.length, r, u)]();
+    }
     return FLIGHT_VARIANTS[pickNonRepeatingIdx(FLIGHT_VARIANTS.length, r, u)]();
   }
   if (kind === "keeper_goal_react") {
@@ -1918,7 +1955,8 @@ export function pickFallbackAttackEventText(
   }
   if (kind === "keeper_save_react") {
     const gkPack = P1 || P2;
-    return KEEPER_SAVE_REACT_VARIANTS[pickNonRepeatingIdx(KEEPER_SAVE_REACT_VARIANTS.length, r, u)](gkPack);
+    const krPool = isHardTier ? KEEPER_SAVE_HARD_REACT_VARIANTS : (r < 0.72 ? KEEPER_SAVE_ROUTINE_REACT_VARIANTS : KEEPER_SAVE_REACT_VARIANTS);
+    return krPool[pickNonRepeatingIdx(krPool.length, r, u)](gkPack);
   }
   if (kind === "keeper_watch_react") {
     const gkPack = P1 || P2;
@@ -1930,7 +1968,10 @@ export function pickFallbackAttackEventText(
   }
   if (kind === "save") {
     const gkPack = P1 || packPerson(`голкипер ${T.gen}`);
-    return SAVE_VARIANTS[pickNonRepeatingIdx(SAVE_VARIANTS.length, r, u)](gkPack, P2, O);
+    const svPool = isHardTier
+      ? (r < 0.75 ? SAVE_HARD_VARIANTS : SAVE_ROUTINE_VARIANTS)
+      : (r < 0.8 ? SAVE_ROUTINE_VARIANTS : SAVE_HARD_VARIANTS);
+    return svPool[pickNonRepeatingIdx(svPool.length, r, u)](gkPack, P2, O);
   }
   if (kind === "goal") {
     return GOAL_VARIANTS[pickNonRepeatingIdx(GOAL_VARIANTS.length, r, u)](P1, P2, T, opts.scoreText || "");
@@ -2066,6 +2107,12 @@ function isKnownLlmCliche(type: string, rawText: string): boolean {
   if (type === "highlight") {
     return /на\s+линии(?:\s*\.\.\.|\s*…|\s*$)/i.test(s);
   }
+  if (type === "save") {
+    return /кончиками\s+пальц(?:ев)?[^.!?\n]{0,45}перевод(?:ит|я)/i.test(s) || /тяжелейш(?:ий|его)\s+мяч[^.!?\n]{0,35}на\s+угловой/i.test(s);
+  }
+  if (type === "var") {
+    return /на\s+линии\s+штрафн|точк[уа]\s+контакта\s+на\s+линии|на\s+ленточк[еу]/i.test(s);
+  }
   return false;
 }
 
@@ -2074,6 +2121,8 @@ export function auditAiMatchRepetition(events: any[], prevEvents: any[], ctx: an
   const issues: string[] = [];
   let bareOutcomes = 0;
   let clicheCount = 0;
+  let saveClicheCount = 0;
+  let varLineClicheCount = 0;
   let brokenRepeatWordCount = 0;
   const clicheExamples: string[] = [];
   const bareExamples: string[] = [];
@@ -2082,6 +2131,8 @@ export function auditAiMatchRepetition(events: any[], prevEvents: any[], ctx: an
   for (const pe of prevEvents || []) {
     if (!pe || Number(pe.min) < 0 || !pe.text) continue;
     const tp = String(pe.type || "");
+    if (tp === "save" && isKnownLlmCliche("save", pe.text)) saveClicheCount++;
+    if (tp === "var" && isKnownLlmCliche("var", pe.text)) varLineClicheCount++;
     if (!ACTION_SKELETON_TYPES.has(tp)) continue;
     const sk = `${tp}:${stripNamesAndClubsForSkeleton(pe.text, ctx, pe)}`;
     skeletonCounts.set(sk, (skeletonCounts.get(sk) || 0) + 1);
@@ -2103,8 +2154,22 @@ export function auditAiMatchRepetition(events: any[], prevEvents: any[], ctx: an
       if (bareExamples.length < 2) bareExamples.push(`${ev.min}' ${tp}: «${rawTxt}»`);
     }
     if (isKnownLlmCliche(tp, rawTxt)) {
-      clicheCount++;
-      if (clicheExamples.length < 2) clicheExamples.push(`${ev.min}' «${rawTxt.slice(0, 60)}»`);
+      if (tp === "save") {
+        saveClicheCount++;
+        if (saveClicheCount >= 2) {
+          clicheCount++;
+          if (clicheExamples.length < 2) clicheExamples.push(`${ev.min}' «${rawTxt.slice(0, 60)}»`);
+        }
+      } else if (tp === "var") {
+        varLineClicheCount++;
+        if (varLineClicheCount >= 2) {
+          clicheCount++;
+          if (clicheExamples.length < 2) clicheExamples.push(`${ev.min}' «${rawTxt.slice(0, 60)}»`);
+        }
+      } else {
+        clicheCount++;
+        if (clicheExamples.length < 2) clicheExamples.push(`${ev.min}' «${rawTxt.slice(0, 60)}»`);
+      }
     }
     if (tp === "pass" && /(?:снова|опять|вновь)\s+(?:появляется|оказывается)\s+в\s+штрафной/i.test(rawTxt)) {
       brokenRepeatWordCount++;
@@ -2136,8 +2201,8 @@ export function auditAiMatchRepetition(events: any[], prevEvents: any[], ctx: an
   if (bareOutcomes >= 2) {
     issues.push(`в событиях save/miss/post обнаружены сухие однословные заглушки (${bareExamples.join(", ")}) — замени каждую на живое описание в 1–2 предложения без заглушек «Сейв!»/«Мимо!»`);
   }
-  if (clicheCount >= 2 || brokenRepeatWordCount >= 1) {
-    issues.push(`обнаружены однотипные клише-повторы (${clicheExamples.join("; ")}) — пиши уникальные формулировки без шаблонов «отдаёт мяч..., который снова...», «получает мяч и бьёт!», «...на линии...»`);
+  if (clicheCount >= 2 || saveClicheCount >= 2 || varLineClicheCount >= 2 || brokenRepeatWordCount >= 1) {
+    issues.push(`обнаружены однотипные клише-повторы (${clicheExamples.join("; ")}) — замени шаблоны вроде «кончиками пальцев переводит на угловой», «на линии штрафной» на разнообразные рабочие сейвы, промахи и уникальные причины VAR`);
   }
   const repeatedTriplets = [...tripletActorCounts.entries()].filter(([, cnt]) => cnt >= 2).map(([pair]) => pair);
   if (repeatedTriplets.length > 0 || dupeSkeletonCount >= 3) {
@@ -2162,6 +2227,7 @@ export function diversifyMatchEvents(events: any[], prevEvents: any[], ctx: any)
   const seenSkeletons = new Map<string, number>();
   let seenClichePassCount = 0;
   let seenClicheShotCount = 0;
+  let seenClicheSaveCount = 0;
 
   // Track active GK per side across prevEvents + events
   const activeGkPid: Record<"home" | "away", string | null> = { home: null, away: null };
@@ -2185,6 +2251,7 @@ export function diversifyMatchEvents(events: any[], prevEvents: any[], ctx: any)
     seenSkeletons.set(sk, (seenSkeletons.get(sk) || 0) + 1);
     if (tp === "pass" && isKnownLlmCliche(tp, ev.text)) seenClichePassCount++;
     if (tp === "shot" && isKnownLlmCliche(tp, ev.text)) seenClicheShotCount++;
+    if (tp === "save" && isKnownLlmCliche(tp, ev.text)) seenClicheSaveCount++;
   };
 
   for (const pe of (prevEvents || [])) {
@@ -2223,13 +2290,17 @@ export function diversifyMatchEvents(events: any[], prevEvents: any[], ctx: any)
       continue;
     }
 
-    // Check penalty proximity for shots/saves/misses so we never rewrite a penalty kick into an open-play long shot
+    // Check penalty proximity & preceding shot xG for saves/misses
     const tCur = (Number(ev.min) || 0) * 60 + (Number(ev.sec) || 0);
     let isPenaltyCtx = /пенальти|одиннадцатиметр|с\s+точки/i.test(rawTxt);
-    if (!isPenaltyCtx) {
+    let prevShotXg: number | undefined = typeof ev.xg === "number" ? Number(ev.xg) : undefined;
+    if (!isPenaltyCtx || prevShotXg === undefined) {
       for (let j = i - 1; j >= 0; j--) {
         const pv = events[j];
         if (!pv || tCur - ((Number(pv.min) || 0) * 60 + (Number(pv.sec) || 0)) > 60) break;
+        if (pv.type === "shot" && typeof pv.xg === "number" && prevShotXg === undefined) {
+          prevShotXg = Number(pv.xg);
+        }
         if (pv.type === "penalty" || /пенальти|одиннадцатиметр/i.test(String(pv.text || ""))) {
           isPenaltyCtx = true;
           break;
@@ -2241,6 +2312,7 @@ export function diversifyMatchEvents(events: any[], prevEvents: any[], ctx: any)
     const bareOutcome = isBarePlaceholderOutcome(tp, rawTxt);
     const clicheHit = isKnownLlmCliche(tp, rawTxt);
     const isBrokenRepeatWord = tp === "pass" && /(?:снова|опять|вновь)\s+(?:появляется|оказывается)\s+в\s+штрафной/i.test(rawTxt);
+    const saveLowXgCliche = tp === "save" && clicheHit && (seenClicheSaveCount >= 1 || (typeof prevShotXg === "number" && prevShotXg < 0.2));
 
     const sk = `${tp}:${stripNamesAndClubsForSkeleton(rawTxt, ctx, ev)}`;
     const skCount = seenSkeletons.get(sk) || 0;
@@ -2250,6 +2322,7 @@ export function diversifyMatchEvents(events: any[], prevEvents: any[], ctx: any)
       bareOutcome ||
       isSafeHighlight ||
       isBrokenRepeatWord ||
+      saveLowXgCliche ||
       (tp === "pass" && clicheHit && seenClichePassCount >= 1) ||
       (tp === "shot" && clicheHit && seenClicheShotCount >= 1) ||
       (!isPenaltyCtx && skCount >= 2);
@@ -2311,6 +2384,8 @@ export function diversifyMatchEvents(events: any[], prevEvents: any[], ctx: any)
           p2: shName,
           tName,
           oppName,
+          xg: prevShotXg,
+          saveTier: saveLowXgCliche ? "routine" : undefined,
           rVal,
           usedSet: getUsed("save")
         });
